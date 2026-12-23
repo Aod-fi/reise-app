@@ -7,6 +7,8 @@ Private Übersicht über Reisen und Tipps als Web-App für iPhone und Laptop. Hi
 - `js/store.js`: lokaler Speicher und Abgleich mit GitHub
 - `sw.js`: Offline-Speicher. Bei jeder Änderung `VERSION` erhöhen, sonst sehen Geräte die alte Fassung.
 
+Der eigene Standort („In meiner Nähe“) bleibt im Arbeitsspeicher und wird weder gespeichert noch verschickt.
+
 Keine Reisedaten, Buchungen oder Schlüssel in dieses Repo schreiben, auch nicht als Beispiel.
 
 Lokal starten: `python3 -m http.server 8000`

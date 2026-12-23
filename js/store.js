@@ -25,9 +25,13 @@ export function apply(data, op) {
   const c = (data[coll] ??= {});
   if (op.kind === 'delete') delete c[id];
   else if (op.kind === 'add') c[id] = op.data;
-  else if (op.kind === 'task') {
-    const t = rows(c[id]?.aufgaben).find((x) => x.t === op.t);
+  else if (op.kind === 'task') { // ohne Feldname: Aufgaben
+    const t = rows(c[id]?.[op.f || 'aufgaben']).find((x) => x.t === op.t);
     if (t) t.done = op.done;
+  } else if (op.kind === 'pack') { // Packliste: Dinge ergänzen, Doppeltes auslassen
+    if (c[id]) for (const t of op.items) if (!(c[id].packliste = rows(c[id].packliste)).some((x) => x.t === t)) c[id].packliste.push({ t, done: false });
+  } else if (op.kind === 'unpack') {
+    if (c[id]) c[id].packliste = rows(c[id].packliste).filter((x) => x.t !== op.t);
   } else if (c[id]) Object.assign(c[id], op.data); // inzwischen gelöschte Einträge nicht wiederbeleben
   return data;
 }
@@ -47,6 +51,9 @@ const slug = (s) => String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/
 export const add = (coll, data) => push({ kind: 'add', path: `${coll}/${slug(data.titel || data.name)}-${crypto.randomUUID().slice(0, 4)}`, data });
 export const remove = (path) => push({ kind: 'delete', path });
 export const setTask = (id, t, done) => push({ kind: 'task', path: 'reisen/' + id, t, done });
+export const setPacked = (id, t, done) => push({ kind: 'task', path: 'reisen/' + id, f: 'packliste', t, done });
+export const addPack = (id, items) => push({ kind: 'pack', path: 'reisen/' + id, items });
+export const removePack = (id, t) => push({ kind: 'unpack', path: 'reisen/' + id, t });
 export function update(path, data, before = {}) { // nur geänderte Felder merken
   const d = Object.fromEntries(Object.entries(data).filter(([k, v]) => !same(v, before[k])));
   if (Object.keys(d).length) push({ kind: 'update', path, data: d });
@@ -143,19 +150,21 @@ const trip = (id, d) => ({
   id, titel: txt(d.titel) || 'Ohne Titel', land: txt(d.land), von: date(d.von), bis: date(d.bis), status: STATUS.includes(d.status) ? d.status : 'idee',
   mit: txt(d.mit), kurz: txt(d.kurz), chat: txt(d.chat), fremd: d.fremd === true, radius: num(d.radius) || 40,
   aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis) })),
+  packliste: rows(d.packliste).map((t) => ({ t: txt(t.t), done: t.done === true })),
   gebucht: rows(d.gebucht).map((g) => ({ datum: date(g.datum), zeit: txt(g.zeit), t: txt(g.t), info: txt(g.info) })),
   links: rows(d.links).map((l) => ({ t: txt(l.t), u: txt(l.u) })),
   punkte: rows(d.punkte).map((q) => (Array.isArray(q) ? { lat: q[0], lng: q[1] } : { lat: q.lat, lng: q.lng })).filter((q) => num(q.lat) !== null && num(q.lng) !== null),
 });
 const spot = (id, d) => ({
   id, ...Object.fromEntries(['art', 'ort', 'land', 'info', 'notiz', 'quelle', 'quelleUrl', 'maps', 'reise', 'status'].map((k) => [k, txt(d[k])])),
-  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, lat: num(d.lat), lng: num(d.lng),
+  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, lat: num(d.lat), lng: num(d.lng),
 });
 const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => f(id, d));
 export function snapshot() {
   const d = current();
-  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), chat: txt(d.einstellungen?.projekt?.chat) };
+  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
 }
+export const raw = current; // unveränderter Datenbestand, damit eine Sicherung wieder eingespielt werden kann
 export const status = () => ({ state, message, lastSync, open: ops.length, token: !!token, until: read(K.until, '') });
 export const onChange = (f) => subs.add(f);
 
