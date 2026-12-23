@@ -3,7 +3,7 @@
 // von GitHub angewendet. So gehen Einträge, die andere inzwischen gemacht haben, nicht verloren.
 const REPO = 'Aod-fi/reise-daten', FILE = 'data/reisen.json', BRANCH = 'main';
 const API = `https://api.github.com/repos/${REPO}/contents/${FILE}`;
-const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until' };
+const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app' };
 
 const read = (k, f) => { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch { return f; } };
 const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -130,6 +130,8 @@ export async function connect(t, until = '') {
   navigator.storage?.persist?.();
   await sync();
 }
+export const inApp = (f) => read(K.app, f) === true;
+export const setInApp = (v) => put(K.app, v);
 export const setUntil = (d) => { put(K.until, d); emit(); };
 export function disconnect() {
   session++;

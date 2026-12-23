@@ -41,8 +41,9 @@ main{padding-block:16px 28px}h2{font-size:19px}
 .line .m{flex:1}.line h3{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.line p{font-size:14px;color:var(--soft);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .line h3 a,.line h3 button{all:unset;cursor:pointer}.line h3 :is(a,button)::after{content:"";position:absolute;inset:0}
 .line h3 :is(a,button):focus-visible::after{outline:3px solid var(--link);outline-offset:-3px}
-.line .x{position:relative;z-index:1;flex:none;padding:6px 12px;font-size:14px}.line a.x svg{width:20px;height:20px}
-.day{flex:none;width:62px;font-weight:800;font-size:20px;line-height:1.05}.day small{display:block;font-size:12.5px;font-weight:600;color:var(--soft);margin-top:3px}.day.live{color:var(--red)}
+.line .x{position:relative;z-index:1;flex:none;padding:6px 10px;font-size:14px}.line .x{min-width:44px}.line a.x.ink{color:var(--bg)}.line .x svg{width:20px;height:20px}
+.day{flex:none;width:66px;white-space:nowrap;font-weight:800;font-size:20px;line-height:1.05}.day small{display:block;font-size:12.5px;font-weight:600;color:var(--soft);margin-top:3px}.day.live{color:var(--red)}
+.line:has(.day){gap:8px}.line:has(.day) :is(h3,p){white-space:normal}
 .grp{font-size:15px;color:var(--soft);margin-top:18px}
 /* Umschalter */
 .segs{display:flex;gap:4px;margin-bottom:14px;background:var(--fill);border-radius:8px;padding:4px}
