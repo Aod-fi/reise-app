@@ -2,7 +2,7 @@
 // Änderungen werden als Liste einzelner Schritte gemerkt und beim Abgleich auf den neuesten Stand
 // von GitHub angewendet. So gehen Einträge, die andere inzwischen gemacht haben, nicht verloren.
 const REPO = 'Aod-fi/reise-daten', FILE = 'data/reisen.json', BRANCH = 'main';
-const API = `https://api.github.com/repos/${REPO}/contents/${FILE}`;
+const REST = `https://api.github.com/repos/${REPO}/contents/`, API = REST + FILE;
 const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app' };
 
 const read = (k, f) => { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch { return f; } };
@@ -69,7 +69,7 @@ async function call(url, init = {}, tok = token) {
     r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000), ...init, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + tok, ...init.headers } });
   } catch { throw Object.assign(new Error('Gerade keine Verbindung. Deine Änderungen bleiben auf dem Gerät.'), { net: true }); }
   if (r.ok) return r;
-  if (init.method === 'PUT' && (r.status === 409 || r.status === 422)) throw Object.assign(new Error('Gleichzeitige Änderung'), { conflict: true });
+  if (init.method === 'PUT' && (r.status === 409 || r.status === 422)) throw Object.assign(new Error('Gleichzeitige Änderung'), { conflict: true, status: r.status });
   throw new Error(r.status === 401 ? 'Der Zugangsschlüssel ist ungültig oder abgelaufen.'
     : r.status === 404 ? 'Kein Zugriff auf die Daten. Gilt der Schlüssel für reise-daten?'
       : r.status === 403 ? 'Der Schlüssel darf das nicht. Er braucht „Contents: Read and write“.'
@@ -89,7 +89,7 @@ export function sync() {
   if (!token) return Promise.resolve();
   if (running) { again = true; return running; }
   running = (async () => {
-    do { again = false; await once(); } while (again && state === 'ok');
+    do { again = false; await once(); if (state === 'ok') await sendShots(); } while (again && state === 'ok');
   })().finally(() => { running = null; });
   return running;
 }
@@ -119,6 +119,60 @@ async function once() {
   emit();
 }
 
+/* ---------- Screenshots ---------- */
+// Bilder warten in IndexedDB, bis sie als Dateien in eingang/ liegen. Erst danach kommt der Auftrag in die
+// Datendatei, damit Claude nie einen Auftrag ohne Bilder findet.
+const db = () => new Promise((ok, no) => {
+  const r = indexedDB.open('reise', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('bilder', { keyPath: 'id' });
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+async function shots(mode, f) {
+  const d = await db();
+  try {
+    return await new Promise((ok, no) => {
+      const t = d.transaction('bilder', mode), q = f(t.objectStore('bilder'));
+      t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => no(t.error);
+    });
+  } finally { d.close(); }
+}
+let waiting = 0; // Uploads, die noch auf diesem Gerät liegen
+const countShots = async () => { try { waiting = await shots('readonly', (s) => s.count()); } catch { waiting = 0; } emit(); };
+export async function addShots(images, data) { // images: JPEG als Base64
+  await shots('readwrite', (s) => s.put({ id: 'bild-' + crypto.randomUUID().slice(0, 13), images, data }));
+  await countShots();
+  sync();
+}
+async function sendShots() {
+  const mine = session;
+  let all = [];
+  try { all = await shots('readonly', (s) => s.getAll()); } catch { return; }
+  if (!all.length) return;
+  try {
+    for (const b of all) {
+      const bilder = b.images.map((x, i) => `eingang/${b.id}-${i + 1}.jpg`);
+      for (let i = 0; i < bilder.length; i++) {
+        for (let n = 0; ; n++) {
+          try {
+            await call(REST + bilder[i], { method: 'PUT', signal: AbortSignal.timeout(90000), body: JSON.stringify({ message: 'Screenshot aus der App', branch: BRANCH, content: b.images[i] }) });
+            break;
+          } catch (e) {
+            if (e.status === 422) break; // liegt schon dort, der letzte Versuch wurde unterbrochen
+            if (!e.conflict || n > 3) throw e;
+          }
+        }
+        if (mine !== session) return;
+      }
+      push({ kind: 'add', path: 'eingang/' + b.id, data: { ...b.data, bilder } });
+      await shots('readwrite', (s) => s.delete(b.id));
+    }
+  } catch (e) { if (mine !== session) return; state = e.net ? 'offline' : 'error'; message = e.message; }
+  await countShots();
+}
+export async function image(path) { // gespeicherten Screenshot laden
+  return URL.createObjectURL(new Blob([await (await call(`${REST}${path}?ref=${BRANCH}`, { headers: { Accept: 'application/vnd.github.raw+json' } })).arrayBuffer()], { type: 'image/jpeg' }));
+}
+
 /* ---------- Anmeldung ---------- */
 export async function connect(t, until = '') {
   t = t.trim();
@@ -136,6 +190,7 @@ export const setUntil = (d) => { put(K.until, d); emit(); };
 export function disconnect() {
   session++;
   Object.values(K).forEach((k) => localStorage.removeItem(k));
+  indexedDB.deleteDatabase('reise'); waiting = 0;
   token = ''; remote = null; ops = []; lastSync = 0; state = 'idle'; message = '';
   emit();
 }
@@ -159,17 +214,18 @@ const trip = (id, d) => ({
 });
 const spot = (id, d) => ({
   id, ...Object.fromEntries(['art', 'ort', 'land', 'info', 'notiz', 'quelle', 'quelleUrl', 'maps', 'reise', 'status'].map((k) => [k, txt(d[k])])),
-  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, lat: num(d.lat), lng: num(d.lng),
+  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, bilder: (Array.isArray(d.bilder) ? d.bilder : []).filter((b) => typeof b === 'string' && /^bilder\/[\w-]+\.jpg$/.test(b)), lat: num(d.lat), lng: num(d.lng),
 });
 const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => f(id, d));
 export function snapshot() {
   const d = current();
-  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
+  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: Object.keys(obj(d.eingang)).length, chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
 }
 export const raw = current; // unveränderter Datenbestand, damit eine Sicherung wieder eingespielt werden kann
-export const status = () => ({ state, message, lastSync, open: ops.length, token: !!token, until: read(K.until, '') });
+export const status = () => ({ state, message, lastSync, open: ops.length + waiting, shots: waiting, token: !!token, until: read(K.until, '') });
 export const onChange = (f) => subs.add(f);
 
+countShots();
 addEventListener('online', sync);
 addEventListener('storage', (e) => { // Änderungen aus einem zweiten Fenster übernehmen
   if (e.key === K.token && !e.newValue) location.reload();
