@@ -1,4 +1,6 @@
 import * as store from './store.js';
+// In fremden Seiten eingebettet nichts anzeigen
+if(top!==self){document.body.replaceChildren();throw new Error('eingebettet')}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safe=u=>/^https:\/\//.test(u||'')?u:'';
@@ -100,7 +102,7 @@ function tripRow(r){const s=state(r),n=until(r.von),tips=O.filter(p=>fits(r,p)).
   const big=s.k==='live'?'Jetzt':s.k!=='past'&&n!==null?n:r.von?fmt(r.von,{month:'short'}).replace('.',''):'Offen';
   const small=s.k==='live'?'bis '+fmt(r.bis,{day:'numeric',month:'short'}):s.k!=='past'&&n!==null?(n===1?'Tag noch':'Tage noch'):r.von?r.von.slice(0,4):'Datum';
   const nt=(r.aufgaben||[]).filter(t=>!t.done&&t.bis).sort((a,b)=>a.bis.localeCompare(b.bis))[0];
-  return `<article class="trip"><div class="day">${esc(big)}<small>${esc(small)}</small></div><div><h3><a href="#reise-${esc(r.id)}">${esc(r.titel)}</a></h3><p class="soft">${esc([r.land,span(r),r.mit].filter(Boolean).join(', '))}</p>${s.k==='past'?'':`<p>${esc(cut(r.kurz,130))}</p>`}${nt&&s.k!=='past'?`<p class="soft">Nächste Frist: ${esc(cut(nt.t,80))} (${esc(fmt(nt.bis,{day:'numeric',month:'short'}))})</p>`:''}<div class="row">${chatBtn(r,s.k==='past'?'':'ink')}<a class="btn" href="#reise-${esc(r.id)}">${tips?`Details und ${tips} ${tips===1?'Tipp':'Tipps'}`:'Details'}</a></div></div><span class="st ${s.k}">${esc(s.t)}</span></article>`}
+  return `<article class="trip"><div class="day">${esc(big)}<small>${esc(small)}</small></div><div><h3><a href="#reise-${esc(r.id)}">${esc(r.titel)}</a></h3><p class="soft">${esc([r.land,span(r),r.mit].filter(Boolean).join(', '))}</p>${s.k==='past'?'':`<p>${esc(cut(r.kurz,130))}</p>`}${nt&&s.k!=='past'?`<p class="soft">Nächste Frist: ${esc(cut(nt.t,80))} (${esc(fmt(nt.bis,{day:'numeric',month:'short'}))})</p>`:''}<div class="row">${chatBtn(r,s.k==='past'?'':'ink')}<a class="btn" href="#reise-${esc(r.id)}">${tips?`Details und ${tips} ${tips===1?'Tipp':'Tipps'}`:'Details'}</a></div></div><span class="st ${esc(s.k)}">${esc(s.t)}</span></article>`}
 const cut=(t,n)=>{t=t||'';return t.length>n?t.slice(0,t.lastIndexOf(' ',n))+' …':t};
 /* Reisen ohne eigenen Thread führen in den Projekt-Chat */
 const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" href="${esc(r.chat)}" target="_blank" rel="noopener">Chat öffnen</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">Im Projekt-Chat starten</a>`:'';
@@ -142,7 +144,7 @@ function renderTrip(){
   if(!r){v.innerHTML=loading('r')||'<p class="empty">Diese Reise gibt es nicht mehr. <a href="#reisen">Zu allen Reisen</a></p>';return[]}
   const s=state(r),tips=O.filter(p=>fits(r,p)).sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)||a.name.localeCompare(b.name,'de')),T=r.aufgaben||[];
   const groups=ARTEN.concat([...new Set(tips.map(p=>p.art))].filter(a=>!ARTEN.includes(a))).map(a=>[a,tips.filter(p=>p.art===a)]).filter(g=>g[1].length);
-  v.innerHTML=`<p><a href="#reisen">Alle Reisen</a></p><p style="margin-top:14px"><span class="st ${s.k}">${esc(s.t)}</span></p><p style="margin-top:12px;max-width:70ch">${esc(r.kurz)}</p>
+  v.innerHTML=`<p><a href="#reisen">Alle Reisen</a></p><p style="margin-top:14px"><span class="st ${esc(s.k)}">${esc(s.t)}</span></p><p style="margin-top:12px;max-width:70ch">${esc(r.kurz)}</p>
   <div class="row">${(r.links||[]).filter(l=>safe(l.u)).map(l=>`<a class="btn" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t||'Link')} öffnen</a>`).join('')}<button data-edit-trip="${esc(r.id)}">Bearbeiten</button></div>
   ${bookings(r)}<h2 class="sec">Aufgaben und Fristen</h2><ul class="todo">${T.map((t,i)=>taskLi(r,t,i)).join('')||'<li style="display:block" class="soft">Noch keine. Über „Bearbeiten“ ergänzen.</li>'}</ul>
   <h2 class="sec">${tips.length} ${tips.length===1?'Tipp':'Tipps'} in der Gegend</h2><p class="soft">Aus der Fundgrube, höchstens ${esc(r.radius||40)} km von den Orten dieser Reise oder ihr direkt zugeordnet.</p>
@@ -223,24 +225,29 @@ $('xkml').onclick=()=>save('reise-tipps.kml','<?xml version="1.0" encoding="UTF-
 
 /* ---------- Einrichtung und Abgleich ---------- */
 const KEY_URL='https://github.com/settings/personal-access-tokens/new?name=Reise-App+iPhone&description=Zugriff+der+Reise-App+auf+reise-daten&target_name=Aod-fi&expires_in=365&contents=write';
-const keyForm='<form><label class="full">Zugangsschlüssel<small>Beginnt mit github_pat_ und bleibt nur auf diesem Gerät.</small><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><p class="full late" id="kerr" role="alert" hidden></p><div class="full"><button class="main" id="kok">Verbinden</button></div></form>';
-function wireKey(root,done){root.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const b=$('kok');b.disabled=true;b.textContent='Wird geprüft …';$('kerr').hidden=true;
-  try{await store.connect($('key').value);toast('Verbunden');done()}catch(x){$('kerr').textContent=x.message;$('kerr').hidden=false;b.disabled=false;b.textContent='Verbinden'}})}
+const keyForm='<form><label class="full">Zugangsschlüssel<small>Beginnt mit github_pat_ und bleibt nur auf diesem Gerät.</small><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><label class="full">Gültig bis<small>Damit die App dich rechtzeitig erinnert.</small><input id="kbis" type="date" required></label><p class="full late" id="kerr" role="alert" hidden></p><div class="full"><button class="main" id="kok">Verbinden</button></div></form>';
+const inYear=()=>{const d=new Date();d.setFullYear(d.getFullYear()+1);d.setDate(d.getDate()-1);return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const installed=navigator.standalone||matchMedia('(display-mode:standalone)').matches;
+function wireKey(root,done){$('kbis').value=inYear();root.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const b=$('kok');b.disabled=true;b.textContent='Wird geprüft …';$('kerr').hidden=true;
+  try{await store.connect($('key').value,$('kbis').value);toast('Verbunden');done()}catch(x){$('kerr').textContent=x.message;$('kerr').hidden=false;b.disabled=false;b.textContent='Verbinden'}})}
 function setup(){const need=!store.status().token&&!loaded.r;document.body.classList.toggle('new',need);$('setup').hidden=!need;if(!need){$('setup').innerHTML='';return}
   if($('setup').innerHTML)return;
-  $('setup').innerHTML=`<h2>Einmal verbinden</h2><ol><li><a href="${KEY_URL}" target="_blank" rel="noopener">Schlüssel bei GitHub anlegen</a></li><li>Bei „Expiration“ „Custom“ und ein Datum in etwa einem Jahr wählen</li><li>Bei „Repository access“ „Only select repositories“ und dann <b>reise-daten</b> wählen</li><li>Unten auf „Generate token“ tippen, kopieren und hier einfügen</li></ol>${keyForm}`;wireKey($('setup'),()=>{})}
+  $('setup').innerHTML=`<h2>Einmal verbinden</h2>${installed?'':'<p class="note" style="margin-top:12px">Du bist gerade im Browser. Sicherer ist die App vom Home-Bildschirm oder am Mac aus dem Dock, denn sie hat ihren eigenen Speicher. Dort den Schlüssel eintragen, nicht hier.</p>'}<ol><li><a href="${KEY_URL}" target="_blank" rel="noopener">Schlüssel bei GitHub anlegen</a></li><li>Bei „Expiration“ „Custom“ und ein Datum in etwa einem Jahr wählen</li><li>Bei „Repository access“ „Only select repositories“ und dann <b>reise-daten</b> wählen</li><li>Unten auf „Generate token“ tippen, kopieren und hier einfügen</li></ol>${keyForm}`;wireKey($('setup'),()=>{})}
 $('set').onclick=()=>{const s=store.status();
   open('Einstellungen',`<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?'Alles abgeglichen.':'Noch nicht verbunden.'))}</p><p class="soft">${s.lastSync?'Zuletzt '+esc(new Date(s.lastSync).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${s.open===1?'1 Änderung wartet':s.open+' Änderungen warten'} auf Verbindung.`:''}</p>
-  ${s.token?`<div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
+  ${s.token?`<form id="uf"><label>Schlüssel gültig bis<input id="ubis" type="date" value="${esc(s.until)}"></label></form><div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details id="dk"><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
   if(!s.token)return;
   $('now').onclick=async()=>{$('now').disabled=true;await store.sync();const n=store.status();if($('now'))$('set').onclick();toast(n.state==='ok'?'Abgeglichen':n.message)};
-  wireKey($('db'),()=>$('dlg').close());
+  $('ubis').onchange=()=>{store.setUntil($('ubis').value);toast('Gemerkt')};$('uf').onsubmit=e=>e.preventDefault();
+  wireKey($('dk'),()=>$('dlg').close());
   $('off').onclick=()=>{if($('off').dataset.sure){store.disconnect();location.hash='';location.reload()}else{$('off').dataset.sure=1;$('off').textContent='Wirklich entfernen?'}}};
 
 /* ---------- Start ---------- */
 let seen='';
 function refresh(){const d=store.snapshot(),s=store.status(),k=JSON.stringify(d);
-  $('set').classList.toggle('warn',s.state==='error'||s.open>0&&s.state!=='busy');
+  const left=s.token&&s.until?until(s.until):null,soon=left!==null&&left<=21;
+  $('set').classList.toggle('warn',s.state==='error'||soon||s.open>0&&s.state!=='busy');
+  $('note').hidden=!soon;if(soon)$('note').textContent=left<0?'Der Zugangsschlüssel ist abgelaufen. Bitte unter Einstellungen erneuern.':`Der Zugangsschlüssel läuft in ${left===1?'1 Tag':left+' Tagen'} ab. Bitte unter Einstellungen erneuern.`;
   if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;loaded={r:d.ready,o:d.ready};render()}
   if(!d.ready)$('sub').textContent=s.message||(s.token?'Wird geladen …':'Alle Reisen und Tipps an einem Ort.');
   setup()}

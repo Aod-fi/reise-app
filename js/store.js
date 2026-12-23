@@ -3,7 +3,7 @@
 // von GitHub angewendet. So gehen Einträge, die andere inzwischen gemacht haben, nicht verloren.
 const REPO = 'Aod-fi/reise-daten', FILE = 'data/reisen.json', BRANCH = 'main';
 const API = `https://api.github.com/repos/${REPO}/contents/${FILE}`;
-const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time' };
+const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until' };
 
 const read = (k, f) => { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch { return f; } };
 const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -26,7 +26,7 @@ export function apply(data, op) {
   if (op.kind === 'delete') delete c[id];
   else if (op.kind === 'add') c[id] = op.data;
   else if (op.kind === 'task') {
-    const t = (c[id]?.aufgaben || []).find((x) => x.t === op.t);
+    const t = rows(c[id]?.aufgaben).find((x) => x.t === op.t);
     if (t) t.done = op.done;
   } else if (c[id]) Object.assign(c[id], op.data); // inzwischen gelöschte Einträge nicht wiederbeleben
   return data;
@@ -34,7 +34,8 @@ export function apply(data, op) {
 const current = () => ops.reduce(apply, clone(remote || {}));
 
 function push(op) {
-  const next = [...ops, { ...op, n: crypto.randomUUID() }];
+  // Frisch lesen: Ein zweites offenes Fenster kann inzwischen eigene Schritte gemerkt haben
+  const next = [...read(K.ops, []), { ...op, n: crypto.randomUUID() }];
   put(K.ops, next); // wirft, wenn der Speicher voll ist: dann gilt die Änderung als nicht gespeichert
   ops = next;
   emit();
@@ -72,7 +73,7 @@ async function load(tok) {
   // Über 1 MB liefert GitHub den Inhalt nur als Rohdaten
   const text = j.content ? dec(j.content) : await (await call(API + '?ref=' + BRANCH, { headers: { Accept: 'application/vnd.github.raw+json' } }, tok)).text();
   const data = JSON.parse(text);
-  if (!data || typeof data.reisen !== 'object' || typeof data.orte !== 'object') throw new Error('Die Datendatei ist beschädigt. Bitte sag Claude Bescheid.');
+  if (!data || typeof data.reisen !== 'object' || typeof data.orte !== 'object' || !data.reisen || !data.orte) throw new Error('Die Datendatei ist beschädigt. Bitte sag Claude Bescheid.');
   return { data, sha: j.sha };
 }
 
@@ -85,51 +86,83 @@ export function sync() {
   })().finally(() => { running = null; });
   return running;
 }
+let session = 0; // steigt beim Entfernen, damit ein laufender Abgleich danach nichts mehr speichert
 async function once() {
+  const mine = session;
   state = 'busy'; message = 'Wird abgeglichen …'; emit();
   try {
     for (let i = 0; ; i++) {
       const { data, sha } = await load();
-      const sent = ops, before = JSON.stringify(data), next = sent.reduce(apply, data);
+      if (mine !== session) return;
+      const sent = read(K.ops, []), before = JSON.stringify(data), next = sent.reduce(apply, data);
       if (JSON.stringify(next) !== before) {
         try {
           await call(API, { method: 'PUT', body: JSON.stringify({ message: 'Änderung aus der App', branch: BRANCH, sha, content: enc(JSON.stringify(next, null, 1) + '\n') }) });
         } catch (e) { if (e.conflict && i < 3) continue; throw e; }
       }
+      if (mine !== session) return;
       remote = next;
-      ops = ops.filter((o) => !sent.some((s) => s.n === o.n));
+      ops = read(K.ops, []).filter((o) => !sent.some((s) => s.n === o.n));
       put(K.data, remote); put(K.ops, ops);
       break;
     }
     lastSync = Date.now(); put(K.time, lastSync);
     state = 'ok'; message = '';
-  } catch (e) { state = e.net ? 'offline' : 'error'; message = e.message; }
+  } catch (e) { if (mine !== session) return; state = e.net ? 'offline' : 'error'; message = e.message; }
   emit();
 }
 
 /* ---------- Anmeldung ---------- */
-export async function connect(t) {
+export async function connect(t, until = '') {
   t = t.trim();
+  // Klassische Schlüssel (ghp_) öffnen alle Repos auf einmal, deshalb nicht annehmen
+  if (!t.startsWith('github_pat_')) throw new Error('Das ist nicht der richtige Schlüssel. Er muss mit github_pat_ beginnen.');
   const { data } = await load(t);
   token = t; remote = data;
-  put(K.token, token); put(K.data, remote);
+  put(K.token, token); put(K.data, remote); setUntil(until);
   navigator.storage?.persist?.();
   await sync();
 }
+export const setUntil = (d) => { put(K.until, d); emit(); };
 export function disconnect() {
+  session++;
   Object.values(K).forEach((k) => localStorage.removeItem(k));
   token = ''; remote = null; ops = []; lastSync = 0; state = 'idle'; message = '';
   emit();
 }
 
 /* ---------- Für die Ansicht ---------- */
-const list = (o) => Object.entries(o || {}).map(([id, d]) => ({ ...d, id }));
+// Nur saubere Werte an die Ansicht geben. Ein fehlerhafter Eintrag darf die App nicht lahmlegen.
+const obj = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+const txt = (x) => (typeof x === 'string' ? x : typeof x === 'number' ? String(x) : '');
+const date = (x) => (/^\d{4}-\d\d-\d\d$/.test(x) ? x : '');
+const rows = (x) => (Array.isArray(x) ? x : []).filter((y) => y && typeof y === 'object');
+const num = (x) => (Number.isFinite(x) ? x : null);
+const STATUS = ['idee', 'planung', 'gebucht', 'vorbei'];
+const trip = (id, d) => ({
+  id, titel: txt(d.titel) || 'Ohne Titel', land: txt(d.land), von: date(d.von), bis: date(d.bis), status: STATUS.includes(d.status) ? d.status : 'idee',
+  mit: txt(d.mit), kurz: txt(d.kurz), chat: txt(d.chat), fremd: d.fremd === true, radius: num(d.radius) || 40,
+  aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis) })),
+  gebucht: rows(d.gebucht).map((g) => ({ datum: date(g.datum), zeit: txt(g.zeit), t: txt(g.t), info: txt(g.info) })),
+  links: rows(d.links).map((l) => ({ t: txt(l.t), u: txt(l.u) })),
+  punkte: rows(d.punkte).map((q) => (Array.isArray(q) ? { lat: q[0], lng: q[1] } : { lat: q.lat, lng: q.lng })).filter((q) => num(q.lat) !== null && num(q.lng) !== null),
+});
+const spot = (id, d) => ({
+  id, ...Object.fromEntries(['art', 'ort', 'land', 'info', 'notiz', 'quelle', 'quelleUrl', 'maps', 'reise', 'status'].map((k) => [k, txt(d[k])])),
+  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, lat: num(d.lat), lng: num(d.lng),
+});
+const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => f(id, d));
 export function snapshot() {
   const d = current();
-  return { ready: !!remote, reisen: list(d.reisen), orte: list(d.orte), chat: d.einstellungen?.projekt?.chat || '' };
+  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), chat: txt(d.einstellungen?.projekt?.chat) };
 }
-export const status = () => ({ state, message, lastSync, open: ops.length, token: !!token });
+export const status = () => ({ state, message, lastSync, open: ops.length, token: !!token, until: read(K.until, '') });
 export const onChange = (f) => subs.add(f);
 
 addEventListener('online', sync);
+addEventListener('storage', (e) => { // Änderungen aus einem zweiten Fenster übernehmen
+  if (e.key === K.token && !e.newValue) location.reload();
+  if (e.key === K.ops) { ops = read(K.ops, []); emit(); }
+  if (e.key === K.data) { remote = read(K.data, null); emit(); }
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
