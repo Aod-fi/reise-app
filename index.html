@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'self' https://api.github.com;style-src 'self' 'unsafe-inline';img-src 'self' data:;object-src 'none';base-uri 'none';form-action 'none'">
+<title>Reise-Zentrale</title>
+<meta name="theme-color" content="#0b6a94">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Reisen">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="sea">
+  <div class="w top"><h1 id="big">Reise-Zentrale</h1><div><p id="sub">Reisen und Tipps werden geladen …</p><div class="row" id="hero"></div></div></div>
+  <div class="mapbox"><canvas id="map" role="img" aria-label="Weltkarte mit Reisen oder Tipps. Alle Einträge stehen auch in der Liste darunter."></canvas>
+    <p id="hint" hidden></p>
+    <div class="zoom"><button id="zin" aria-label="Karte vergrößern">+</button><button id="zout" aria-label="Karte verkleinern">−</button><button id="zall">Alles</button></div></div>
+</header>
+<nav aria-label="Bereiche"><div class="w"><a href="#reisen" id="n-reisen">Reisen</a><a href="#fundgrube" id="n-fundgrube">Fundgrube</a><button id="set" aria-label="Einstellungen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button class="main" id="add">Neu</button></div></nav>
+<main class="w">
+  <section id="setup" class="setup" hidden></section>
+  <section id="v-reisen">
+    <div class="cols"><div><h2>Aktuelle und kommende Reisen</h2><div class="trips" id="next"></div>
+      <details class="sec"><summary id="pastn">Vergangene Reisen</summary><div class="trips" id="past"></div></details></div>
+      <div class="todos"><h2>Als Nächstes zu tun</h2><ul class="todo" id="todo"></ul>
+      <details id="latert"><summary id="latern"></summary><ul class="todo" id="later"></ul></details></div></div>
+    <div class="sec" id="save" hidden><h2>Daten sichern</h2><p class="soft">Alle Reisen und Tipps als Datei, zum Beispiel für Google My Maps.</p><div class="row"><button id="xjson">Alles als JSON</button><button id="xkml">Tipps als KML</button></div></div>
+  </section>
+  <section id="v-reise" hidden></section>
+  <section id="v-fundgrube" hidden>
+    <h2 id="fcount">Fundgrube</h2>
+    <div class="filters"><input id="f-q" type="search" placeholder="Suchen: Name, Ort, Notiz" aria-label="Suchen"><select id="f-land" aria-label="Land"></select><select id="f-ort" aria-label="Ort"></select><select id="f-art" aria-label="Art"></select><select id="f-st" aria-label="Status"></select></div>
+    <div class="places" id="places"></div><div class="row"><button id="more" hidden>Mehr zeigen</button></div>
+  </section>
+</main>
+<dialog id="dlg" aria-labelledby="dt"><div class="head"><h2 id="dt"></h2><button id="dx" type="button">Schließen</button></div><div id="db"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="lib/d3.min.js"></script>
+<script src="lib/topojson.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
