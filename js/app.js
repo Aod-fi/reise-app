@@ -7,9 +7,9 @@ const safe=u=>/^https:\/\//.test(u||'')?u:'';
 const ARTEN=['Restaurant','Café','Bar','Hotel','Strand','Natur','Aktivität','Sehenswert','Aussicht','Einkaufen','Sonstiges'];
 const STATI=['gemerkt','war da','eher nicht'];
 const RST=[['idee','Idee'],['planung','In Planung'],['gebucht','Gebucht'],['vorbei','Vorbei']];
-let R=[],O=[],loaded={r:false,o:false},shown=48,view='reisen',cur='',projekt='',gesichert='';
+let R=[],O=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',gesichert='';
 /* Eigener Standort: nur im Arbeitsspeicher, wird nie gespeichert oder verschickt */
-let me=null,near=false,packOpen=false;
+let me=null,near=false,filtOpen=false;
 
 /* ---------- Datum ---------- */
 const day=s=>{if(!/^\d{4}-\d\d-\d\d$/.test(s||''))return null;const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
@@ -71,7 +71,7 @@ function draw(){
   }
 }
 let raf=0;const redraw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)};
-const zoom=d3.zoom().scaleExtent([.5,60000]).filter(e=>e.type==='wheel'?e.ctrlKey||e.metaKey:e.type.startsWith('touch')?e.touches.length>1:!e.button).on('zoom',e=>{tf=e.transform;redraw()});
+const zoom=d3.zoom().scaleExtent([.5,60000]).filter(e=>!e.button).on('zoom',e=>{tf=e.transform;redraw()});
 const sel=d3.select(cv).call(zoom);
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 function fit(anim=true,dots=focus||allDots()){
@@ -91,8 +91,6 @@ cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),x=e.clientX-b
 $('zin').onclick=()=>sel.transition().duration(200).call(zoom.scaleBy,2);
 $('zout').onclick=()=>sel.transition().duration(200).call(zoom.scaleBy,.5);
 $('zall').onclick=()=>fit(true,dots);
-cv.addEventListener('touchmove',e=>{if(e.touches.length===1)hint('Karte mit zwei Fingern verschieben')},{passive:true});
-cv.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)hint('Zum Zoomen Strg oder ⌘ halten')},{passive:true});
 let ht;function hint(t){$('hint').textContent=t;$('hint').hidden=false;clearTimeout(ht);ht=setTimeout(()=>$('hint').hidden=true,1600)}
 const ro=new ResizeObserver(()=>{const b=cv.parentElement.getBoundingClientRect(),first=!W,dpr=Math.min(devicePixelRatio||1,2),ow=W;W=b.width;H=b.height;cv.width=W*dpr;cv.height=H*dpr;colors();if(first||Math.abs(ow-W)>2)fit(false);redraw()});
 ro.observe(cv.parentElement);
@@ -106,58 +104,61 @@ function setDots(list,f=null){dots=list;focus=f;const s=view+cur+(f?me.lat+','+m
 const placeDot=p=>({id:p.id,lat:p.lat,lng:p.lng,name:p.name,label:p.ort||p.land||p.name,dim:p.status==='war da'||p.status==='eher nicht',open:()=>placeDlg(p.id)});
 
 /* ---------- Ansichten ---------- */
-function tripRow(r){const s=state(r),n=until(r.von),tips=O.filter(p=>fits(r,p)).length;
+const bubble='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>',globe='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg>';
+/* Threads öffnen direkt die Claude-App (claude://code/…), abschaltbar in den Einstellungen. Ohne Claude-App bliebe der Tipp sonst wirkungslos. */
+const apple=/Mac|iPhone|iPad/.test(navigator.userAgent);
+const chatAttr=u=>{const m=/^https:\/\/claude\.ai\/code\/(session_[A-Za-z0-9]+)$/.exec(u);return m&&store.inApp(apple)?`href="claude://code/${m[1]}"`:`href="${esc(u)}" target="_blank" rel="noopener"`};
+const pin='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/></svg>';
+/* 11. bis 18. Sept. 2027: Monat und Jahr nicht doppelt */
+const kurzSpan=r=>{const a=day(r.von),b=day(r.bis);return a&&b&&a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()?a.getDate()+'. bis '+fmt(r.bis):span(r)};
+function tripRow(r){const s=state(r),n=until(r.von),p=pageList(r);
   const big=s.k==='live'?'Jetzt':s.k!=='past'&&n!==null?n:r.von?fmt(r.von,{month:'short'}).replace('.',''):'Offen';
   const small=s.k==='live'?'bis '+fmt(r.bis,{day:'numeric',month:'short'}):s.k!=='past'&&n!==null?(n===1?'Tag noch':'Tage noch'):r.von?r.von.slice(0,4):'Datum';
-  const nt=(r.aufgaben||[]).filter(t=>!t.done&&t.bis).sort((a,b)=>a.bis.localeCompare(b.bis))[0];
-  return `<article class="trip"><div class="day">${esc(big)}<small>${esc(small)}</small></div><div><h3><a href="#reise-${esc(r.id)}">${esc(r.titel)}</a></h3><p class="soft">${esc([r.land,span(r),r.mit].filter(Boolean).join(', '))}</p>${s.k==='past'?'':`<p>${esc(cut(r.kurz,130))}</p>`}${nt&&s.k!=='past'?`<p class="soft">Nächste Frist: ${esc(cut(nt.t,80))} (${esc(fmt(nt.bis,{day:'numeric',month:'short'}))})</p>`:''}<div class="row">${chatBtn(r,s.k==='past'?'':'ink')}${pages(r)}<a class="btn" href="#reise-${esc(r.id)}">${tips?`Details und ${tips} ${tips===1?'Tipp':'Tipps'}`:'Details'}</a></div></div><span class="st ${esc(s.k)}">${esc(s.t)}</span></article>`}
+  return `<article class="line"><div class="day ${esc(s.k)}">${esc(big)}<small>${esc(small)}</small></div><div class="m"><h3><a href="#reise-${esc(r.id)}">${esc(r.titel)}</a></h3><p>${esc([kurzSpan(r),['idee','planung'].includes(s.k)?s.t:''].filter(Boolean).join(', '))}</p></div>${p.length===1?`<a class="btn x" href="${esc(p[0].u)}" target="_blank" rel="noopener" aria-label="${esc(p[0].t+' zu '+r.titel)}" title="Seite">${globe}</a>`:p.length?`<button class="x" data-pages="${esc(r.id)}" aria-label="Seiten zu ${esc(r.titel)}" title="Seiten">${globe}</button>`:''}${safe(r.chat)?`<a class="btn x ink" ${chatAttr(r.chat)} aria-label="Thread zu ${esc(r.titel)} öffnen" title="Thread">${bubble}</a>`:''}</article>`}
 const cut=(t,n)=>{t=t||'';return t.length>n?t.slice(0,t.lastIndexOf(' ',n))+' …':t};
 /* Eigene Seiten einer Reise (GitHub Pages oder Claude), andere Links stehen nur in den Details */
 const own=u=>/^https:\/\/(aod-fi\.github\.io|claude\.ai\/artifact)\//i.test(u);
-const pages=(r,c='')=>r.links.filter(l=>safe(l.u)&&own(l.u)).map(l=>`<a class="btn ${c}" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t||'Seite')}</a>`).join('');
+const pageList=r=>r.links.filter(l=>safe(l.u)&&own(l.u));
+const linkBtns=l=>l.map(x=>`<a class="btn" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t||'Link')}</a>`).join('');
 /* Reisen ohne eigenen Thread führen in den Projekt-Chat */
-const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" href="${esc(r.chat)}" target="_blank" rel="noopener">Chat öffnen</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">Im Projekt-Chat starten</a>`:'';
+const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" ${chatAttr(r.chat)}>Chat öffnen</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">Im Projekt-Chat starten</a>`:'';
 const loading=k=>!loaded[k]?'<p class="empty">Wird geladen …</p>':'';
 function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(!t.done&&n<0?'Überfällig':!t.done&&n<2?rel(n):fmt(t.bis))}</b>`:''}</li>`}
 /* Heute: die nächsten Termine aller eigenen Reisen. Heutiges bleibt den ganzen Tag stehen, weil Uhrzeiten Ortszeiten sind. */
 function renderToday(){
-  $('heute').textContent='Heute, '+today().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
-  const own=R.filter(r=>!r.fremd&&r.status!=='idee'),all=own.flatMap(r=>r.gebucht.filter(g=>until(g.datum)>=0&&g.datum).map(g=>({r,g}))).sort((a,b)=>when(a.g).localeCompare(when(b.g)));
+  const act=R.filter(r=>state(r).k!=='past').sort(byDate),own=act.filter(r=>!r.fremd),live=own.find(r=>state(r).k==='live'),nx=own.find(r=>until(r.von)>0),top=live||nx,d=n=>n===1?'1 Tag':n+' Tagen';
+  $('trip').innerHTML=loading('r')||(top?`<div class="cur"><h2><a href="#reise-${esc(top.id)}">${esc(top.titel)}</a></h2><p class="soft">${esc(live?`Bis ${fmt(live.bis||live.von,{day:'numeric',month:'long'})}${nx?`, danach ${nx.titel} in ${d(until(nx.von))}`:''}`:`Beginnt in ${d(until(top.von))}, ${span(top)}`)}</p><div class="row">${chatBtn(top,'ink')}<a class="btn" href="#reise-${esc(top.id)}">Zur Reise</a></div></div>`:'<p class="soft">Keine Reise geplant. Unter „Reisen“ legst du mit „Neu“ eine an.</p>');
+  const all=own.filter(r=>r.status!=='idee').flatMap(r=>r.gebucht.filter(g=>g.datum&&until(g.datum)>=0).map(g=>({r,g}))).sort((a,b)=>when(a.g).localeCompare(when(b.g)));
   const pack=own.filter(r=>{const n=until(r.von);return n!==null&&n>=0&&n<=7&&r.packliste.some(p=>!p.done)});
-  // Mindestens drei Termine und zwei Tage, einen Tag aber nie mittendrin abschneiden
-  const upTo=[all[2]?.g.datum||'9999',[...new Set(all.map(x=>x.g.datum))][1]||'9999'].sort().pop();
-  $('dates').innerHTML=loading('r')||all.filter(x=>x.g.datum<=upTo).map(({r,g})=>{const n=until(g.datum);return `<li><b class="${n<2?'late':''}">${esc(rel(n))}<small>${esc(fmt(g.datum,{day:'numeric',month:'short'}))}</small></b><div><h3><a href="#reise-${esc(r.id)}">${g.zeit?esc(g.zeit)+' Uhr, ':''}${esc(g.t)}</a></h3><p class="soft">${esc([r.titel,g.info].filter(Boolean).join(': '))}</p></div></li>`}).join('')
-    +pack.map(r=>`<li><b>Packen</b><div><h3><a href="#reise-${esc(r.id)}">${esc(r.titel)}</a></h3><p class="soft">${r.packliste.filter(p=>p.done).length} von ${r.packliste.length} eingepackt</p></div></li>`).join('')
-    ||'<li style="display:block" class="soft">Keine gebuchten Termine eingetragen.</li>'}
+  // Die nächsten zwei Tage mit Terminen, ein Tag wird nie mittendrin abgeschnitten
+  $('dates').innerHTML=[...new Set(all.map(x=>x.g.datum))].slice(0,2).map(t=>{const n=until(t);return `<li><b class="${n<2?'late':''}">${esc(rel(n))}<small>${esc(fmt(t,{day:'numeric',month:'short'}))}</small></b><div>${all.filter(x=>x.g.datum===t).map(({r,g})=>`<a href="#reise-${esc(r.id)}">${g.zeit?`<span>${esc(g.zeit)}</span> `:''}${esc(g.t)}</a>`).join('')}</div></li>`}).join('')
+    +pack.map(r=>`<li><b>Packen</b><div><a href="#reise-${esc(r.id)}/packen">${esc(r.titel)}: ${r.packliste.filter(p=>p.done).length} von ${r.packliste.length} eingepackt</a></div></li>`).join('')
+    ||(loading('r')?'':'<li style="display:block" class="soft">Keine gebuchten Termine eingetragen.</li>');
+  const open=act.flatMap(r=>r.aufgaben.map((t,i)=>({r,t,i}))).filter(x=>!x.t.done).sort((a,b)=>(a.t.bis||'9999').localeCompare(b.t.bis||'9999')),li=x=>taskLi(x.r,x.t,x.i,true);
+  // Drei Aufgaben, aber alles Überfällige und heute Fällige immer sichtbar
+  const now=open.filter((x,i)=>x.t.bis&&(until(x.t.bis)<=0||i<3&&until(x.t.bis)<=14)),rest=open.slice(now.length);
+  $('todo').innerHTML=now.map(li).join('')||(loading('r')?'':'<li style="display:block" class="soft">In den nächsten zwei Wochen ist nichts fällig.</li>');
+  $('later').innerHTML=rest.map(li).join('');$('latern').textContent=rest.length===1?'1 weitere Aufgabe':`${rest.length} weitere Aufgaben`;$('latert').hidden=!rest.length}
 function renderTrips(){
-  renderToday();
   const act=R.filter(r=>state(r).k!=='past').sort(byDate),old=R.filter(r=>state(r).k==='past').sort((a,b)=>byDate(b,a));
-  const pastDated=old.filter(r=>r.von).concat(old.filter(r=>!r.von));
-  $('next').innerHTML=loading('r')||act.map(tripRow).join('')||'<p class="empty">Noch keine Reise geplant. Über „Neu“ und „Reise anlegen“ kommt die erste dazu.</p>';
-  $('past').innerHTML=loading('r')||pastDated.map(tripRow).join('')||'<p class="empty">Noch keine.</p>';
-  const open=act.flatMap(r=>(r.aufgaben||[]).map((t,i)=>({r,t,i}))).filter(x=>!x.t.done).sort((a,b)=>(a.t.bis||'9999').localeCompare(b.t.bis||'9999'));
-  const soon=open.filter(x=>x.t.bis&&until(x.t.bis)<=14),rest=open.filter(x=>!soon.includes(x)),li=x=>taskLi(x.r,x.t,x.i,true);
-  $('todo').innerHTML=soon.map(li).join('')||(loading('r')||'<li style="display:block" class="soft">In den nächsten zwei Wochen ist nichts fällig.</li>');
-  $('later').innerHTML=rest.map(li).join('');$('latern').textContent=rest.length===1?'1 weitere Aufgabe':`${rest.length} weitere Aufgaben`;$('latert').hidden=!rest.length;
-  $('pastn').textContent=`Vergangene Reisen (${old.length})`;
-  if(loaded.r){const own=act.filter(r=>!r.fremd),live=own.find(r=>state(r).k==='live'),nx=own.find(r=>until(r.von)>0),d=n=>n===1?'1 Tag':n+' Tage';
-    const top=live||nx;$('big').textContent=live?`Jetzt: ${live.titel}`:nx?`Noch ${d(until(nx.von))} bis ${nx.titel}`:'Reise-Zentrale';
-    $('sub').textContent=live&&nx?`${nx.titel} beginnt in ${until(nx.von)===1?'1 Tag':until(nx.von)+' Tagen'}.`:top?span(top):`${R.length} Reisen und ${O.length} Tipps gespeichert.`;
-    const h=[],cr=view==='reise'&&R.find(r=>r.id===cur);
-    if(cr){$('big').textContent=cr.titel;$('sub').textContent=[cr.land,span(cr),cr.mit].filter(Boolean).join(', ');h.push(chatBtn(cr,'go'))}
-    else if(top)h.push(chatBtn(top,'go'),`<a class="btn plain" href="#reise-${esc(top.id)}">Details</a>`);if(safe(projekt))h.push(`<a class="btn plain" href="${esc(projekt)}" target="_blank" rel="noopener">Projekt-Chat</a>`);$('hero').innerHTML=h.join('')}
-}
+  $('next').innerHTML=loading('r')||act.map(tripRow).join('')||'<p class="empty">Noch keine Reise geplant. Mit „Neu“ legst du die erste an.</p>';
+  $('past').innerHTML=old.filter(r=>r.von).concat(old.filter(r=>!r.von)).map(tripRow).join('')||'<p class="empty">Noch keine.</p>';
+  $('pastn').textContent=`Vergangene Reisen (${old.length})`}
+function head(){if(!loaded.r)return;const r=view==='reise'&&R.find(x=>x.id===cur),n=R.filter(x=>state(x).k!=='past').length;
+  const [t,s]=r?[r.titel,span(r)]:view==='heute'?['Heute',today().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})]:view==='fundgrube'?['Tipps',O.length+' gespeichert']:view==='reisen'?['Reisen',n===1?'1 geplant':n+' geplant']:['Reise','Nicht gefunden'];
+  $('big').textContent=t;$('sub').textContent=s}
 function filtered(){const q=$('f-q').value.trim().toLowerCase(),l=$('f-land').value,o=$('f-ort').value,a=$('f-art').value,s=$('f-st').value;
   return O.filter(p=>(!l||p.land===l)&&(!o||p.ort===o)&&(!a||p.art===a)&&(!s||(s==='fav'?p.fav:p.status===s))&&(!q||[p.name,p.ort,p.land,p.art,p.info,p.notiz,p.quelle].join(' ').toLowerCase().includes(q)))
    .sort((x,y)=>(near&&me?(dist(x)-dist(y)||0):0)||(y.erfasst||'').localeCompare(x.erfasst||'')||(y.fav?1:0)-(x.fav?1:0)||(x.name||'').localeCompare(y.name||'','de'))}
 function opts(id,all,vals){const e=$(id),v=e.value,h=`<option value="">${all}</option>`+vals.map(x=>Array.isArray(x)?`<option value="${esc(x[0])}">${esc(x[1])}</option>`:`<option>${esc(x)}</option>`).join('');if(e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h;e.value=v;if(e.selectedIndex<0)e.value=''}}
-function card(p){const src=safe(p.quelleUrl);return `<article class="place"><h3>${p.fav?'<span class="fav" title="Favorit">★</span> ':''}${esc(p.name)}</h3><p class="soft">${esc([p.art,p.ort,p.land].filter(Boolean).join(', '))}${p.status&&p.status!=='gemerkt'?' · <b>'+esc(p.status)+'</b>':''}${has(p)?near&&me?` · <b>${esc(far(dist(p)))}</b>`:'':' · ohne Kartenpunkt'}</p>${p.ergaenzen?'<p class="soft">Claude ergänzt noch Angaben</p>':''}${p.notiz?`<p class="note">${esc(p.notiz)}</p>`:''}<p>${esc((p.info||'').length>170?p.info.slice(0,165)+' …':p.info)}</p>${p.quelle?`<p class="soft">Quelle: ${src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle)}</p>`:''}<div class="acts"><button data-place="${esc(p.id)}">Details</button><a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a></div></article>`}
+function card(p){return `<article class="line"><div class="m"><h3><button data-place="${esc(p.id)}">${p.fav?'<span class="fav" title="Favorit">★</span> ':''}${esc(p.name)}</button></h3><p>${near&&me&&has(p)?`<b>${esc(far(dist(p)))}</b>, `:''}${esc([p.art,p.ort||p.land,p.status!=='gemerkt'?p.status:'',p.ergaenzen?'Claude ergänzt noch':''].filter(Boolean).join(', '))}</p></div><a class="btn x" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener" aria-label="${esc(p.name)} in Google Maps öffnen">${pin}</a></article>`}
 function renderPlaces(){
   const u=(f,l=O)=>[...new Set(l.map(p=>p[f]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
   opts('f-land','Alle Länder',u('land'));const l=$('f-land').value;opts('f-ort','Alle Orte',u('ort',l?O.filter(p=>p.land===l):O));opts('f-art','Alle Arten',u('art'));opts('f-st','Jeder Status',[['fav','Favoriten'],...STATI]);
-  const f=filtered();$('fcount').textContent=loaded.o?(f.length===O.length?`${O.length} Tipps in der Fundgrube`:`${f.length} von ${O.length} Tipps`):'Fundgrube';
+  const f=filtered();$('fcount').textContent=f.length===O.length?'':`${f.length} von ${O.length} Tipps`;$('fcount').hidden=f.length===O.length;
+  const nf=['f-land','f-ort','f-art','f-st'].filter(i=>$(i).value).length;$('filt').textContent=nf?`Filter (${nf})`:'Filter';$('filt').setAttribute('aria-expanded',filtOpen);
   const on=near&&!!me,first=on?f.find(has):null;$('near').setAttribute('aria-pressed',near);$('nearn').hidden=!near;
-  $('nearn').textContent=!me?'Standort wird gesucht …':first?`Nach Entfernung sortiert, der nächste Tipp ist ${far(dist(first))} entfernt. Dein Standort bleibt auf diesem Gerät.`:'Keiner dieser Tipps hat einen Kartenpunkt.';
+  $('nearn').textContent=!me?'Standort wird gesucht …':first?`Der nächste Tipp ist ${far(dist(first))} entfernt. Dein Standort bleibt auf diesem Gerät.`:'Keiner dieser Tipps hat einen Kartenpunkt.';
   $('places').innerHTML=loading('o')||f.slice(0,shown).map(card).join('')||'<p class="empty">Kein Tipp passt zu diesen Filtern.</p>';
   $('more').hidden=f.length<=shown;return f}
 const when=g=>(g.datum||'9999')+(g.zeit||'99');
@@ -166,44 +167,54 @@ const bookings=r=>{const g=(r.gebucht||[]).slice().sort((a,b)=>when(a).localeCom
   return g.length?`<h2 class="sec">Gebucht</h2><ul class="book">${g.map(x=>`<li><b>${esc(fmt(x.datum,{day:'numeric',month:'short'})||'Offen')}${x.zeit?`<small>${esc(x.zeit)} Uhr</small>`:''}</b><div><h3>${esc(x.t)}</h3>${x.info?`<p class="soft">${esc(x.info)}</p>`:''}</div></li>`).join('')}</ul>`:''};
 /* Packliste */
 const GRUND=['Reisepass oder Ausweis','Kreditkarte und Bargeld','Krankenversicherung und Auslandsschutz','Führerschein','Handy und Ladekabel','Powerbank','Reiseadapter','Kopfhörer','Medikamente','Zahnbürste und Kulturbeutel','Sonnenschutz','Unterwäsche und Socken','T-Shirts','Hosen','Pullover oder Jacke','Schuhe','Badesachen','Sonnenbrille','Trinkflasche','Wäschebeutel'];
-function packing(r,s){const L=r.packliste,n=L.filter(p=>p.done).length;if(s.k==='past'&&!L.length)return'';
+function packing(r){const L=r.packliste,n=L.filter(p=>p.done).length;
   const from=R.filter(x=>x.id!==r.id&&x.packliste.length).sort((a,b)=>byDate(b,a)).slice(0,4);
-  return `<details class="sec" id="pack" ${packOpen?'open':''}><summary>Packliste${L.length?`: ${n} von ${L.length} eingepackt`:''}</summary>
+  return `${L.length?`<p class="soft">${n} von ${L.length} eingepackt</p>`:'<p class="soft">Noch leer.</p>'}
   <ul class="todo pack">${L.map((p,i)=>`<li><input type="checkbox" id="k-${i}" data-pack="${i}" ${p.done?'checked':''}><label for="k-${i}" style="font-weight:400;display:block" class="${p.done?'done':''}">${esc(p.t)}</label><button data-unpack="${i}" aria-label="${esc(p.t)} von der Liste nehmen">Entfernen</button></li>`).join('')}</ul>
   <form class="addrow" id="pform"><input id="pnew" maxlength="120" placeholder="Was muss mit?" aria-label="Neuer Eintrag" autocomplete="off" required><button>Hinzufügen</button></form>
-  ${L.length?'':`<div class="row"><button data-packfrom="">Grundliste einfügen</button>${from.map(x=>`<button data-packfrom="${esc(x.id)}">Von „${esc(x.titel)}“ übernehmen</button>`).join('')}</div>`}</details>`}
-document.addEventListener('toggle',e=>{if(e.target.id==='pack')packOpen=e.target.open},true);
+  ${L.length?'':`<div class="row"><button data-packfrom="">Grundliste einfügen</button>${from.map(x=>`<button data-packfrom="${esc(x.id)}">Von „${esc(x.titel)}“ übernehmen</button>`).join('')}</div>`}`}
 document.addEventListener('submit',async e=>{if(e.target.id!=='pform')return;e.preventDefault();const t=$('pnew').value.trim(),r=R.find(x=>x.id===cur);if(!t||!r)return;
   if(r.packliste.some(p=>p.t===t)){toast('Steht schon auf der Liste');return}
   $('pnew').value='';if(!await write(()=>store.addPack(r.id,[t]),'Hinzugefügt'))$('pnew').value=t;$('pnew')?.focus()});
 function renderTrip(){
   const r=R.find(x=>x.id===cur),v=$('v-reise');
-  if(!r){v.innerHTML=loading('r')||'<p class="empty">Diese Reise gibt es nicht mehr. <a href="#reisen">Zu allen Reisen</a></p>';return[]}
+  if(!r){$('segs').innerHTML='';v.innerHTML=loading('r')||'<p class="empty">Diese Reise gibt es nicht mehr. <a href="#reisen">Zu allen Reisen</a></p>';return[]}
   const s=state(r),tips=O.filter(p=>fits(r,p)).sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)||a.name.localeCompare(b.name,'de')),T=r.aufgaben||[];
   const groups=ARTEN.concat([...new Set(tips.map(p=>p.art))].filter(a=>!ARTEN.includes(a))).map(a=>[a,tips.filter(p=>p.art===a)]).filter(g=>g[1].length);
+  const open=T.filter(t=>!t.done).length,packed=r.packliste.filter(p=>p.done).length;
+  $('segs').innerHTML=[['','Überblick',''],['aufgaben','Aufgaben',open||''],['packen','Packen',r.packliste.length?packed+'/'+r.packliste.length:''],['tipps','Tipps',tips.length||'']].map(x=>`<button data-seg="${x[0]}" aria-pressed="${seg===x[0]}">${x[1]}${x[2]!==''?` <small>${x[2]}</small>`:''}</button>`).join('');
   // Angefangenes nicht verlieren, wenn der Abgleich die Ansicht neu aufbaut
   const draft=$('pnew')&&{v:$('pnew').value,f:document.activeElement===$('pnew')};
-  v.innerHTML=`<p><a href="#reisen">Alle Reisen</a></p><p style="margin-top:14px"><span class="st ${esc(s.k)}">${esc(s.t)}</span></p><p style="margin-top:12px;max-width:70ch">${esc(r.kurz)}</p>
-  <div class="row">${(r.links||[]).filter(l=>safe(l.u)).map(l=>`<a class="btn" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t||'Link')} öffnen</a>`).join('')}<button data-edit-trip="${esc(r.id)}">Bearbeiten</button></div>
-  ${bookings(r)}<h2 class="sec">Aufgaben und Fristen</h2><ul class="todo">${T.map((t,i)=>taskLi(r,t,i)).join('')||'<li style="display:block" class="soft">Noch keine. Über „Bearbeiten“ ergänzen.</li>'}</ul>
-  ${packing(r,s)}
-  <h2 class="sec">${tips.length} ${tips.length===1?'Tipp':'Tipps'} in der Gegend</h2><p class="soft">Aus der Fundgrube, höchstens ${esc(r.radius||40)} km von den Orten dieser Reise oder ihr direkt zugeordnet.</p>
-  ${groups.map(g=>`<h3 style="margin-top:24px">${esc(g[0])}</h3><div class="places">${g[1].map(card).join('')}</div>`).join('')}`;
+  v.innerHTML=seg==='aufgaben'?`<ul class="todo">${T.map((t,i)=>[t,i]).sort((a,b)=>a[0].done-b[0].done||(a[0].bis||'9999').localeCompare(b[0].bis||'9999')).map(x=>taskLi(r,...x)).join('')||'<li style="display:block" class="soft">Noch keine.</li>'}</ul><div class="row"><button data-edit-trip="${esc(r.id)}">Aufgaben bearbeiten</button></div>`
+  :seg==='packen'?packing(r)
+  :seg==='tipps'?`<div class="list two">${groups.map(g=>`<h2 class="grp">${esc(g[0])}</h2>${g[1].map(card).join('')}`).join('')||'<p class="empty">Noch keine Tipps in dieser Gegend.</p>'}</div><p class="soft" style="margin-top:14px">Höchstens ${esc(r.radius||40)} km von den Orten dieser Reise oder ihr direkt zugeordnet.</p>`
+  :`<p><span class="st ${esc(s.k)}">${esc(s.t)}</span> <span class="soft">${esc([r.land,r.mit].filter(Boolean).join(', '))}</span></p><p style="margin-top:10px;max-width:70ch">${esc(r.kurz)}</p>
+  <div class="row">${chatBtn(r,'ink')}${linkBtns(r.links.filter(l=>safe(l.u)))}<button data-edit-trip="${esc(r.id)}">Bearbeiten</button></div>${bookings(r)}`;
   if(draft&&$('pnew')){$('pnew').value=draft.v;if(draft.f)$('pnew').focus({preventScroll:true})}
   return tips}
 function render(){
-  for(const k of['reisen','fundgrube','reise'])$('v-'+k).hidden=view!==k;
-  for(const k of['reisen','fundgrube'])if(k===view||(k==='reisen'&&view==='reise'))$('n-'+k).setAttribute('aria-current','page');else $('n-'+k).removeAttribute('aria-current');
-  renderTrips();const f=renderPlaces();
+  const tips=view==='reise'&&seg==='tipps',can=view!=='heute'&&(view!=='reise'||tips),map=can&&mapOn;
+  for(const k of['heute','reisen','fundgrube','reise'])$('v-'+k).hidden=view!==k||map;
+  for(const k of['heute','reisen','fundgrube'])if(k===view||(k==='reisen'&&view==='reise'))$('n-'+k).setAttribute('aria-current','page');else $('n-'+k).removeAttribute('aria-current');
+  $('back').hidden=$('segs').hidden=view!=='reise';$('tools').hidden=!can;$('f-q').hidden=$('near').hidden=$('filt').hidden=view!=='fundgrube';$('filters').hidden=view!=='fundgrube'||!filtOpen;
+  $('m-list').setAttribute('aria-pressed',!map);$('m-map').setAttribute('aria-pressed',map);document.querySelector('.mapbox').hidden=!map;
+  head();renderToday();renderTrips();const f=renderPlaces(),t=view==='reise'?renderTrip():[];
+  if(!map)return;
   if(view==='reisen')setDots(R.flatMap(r=>{const p=pts(r)[0];return p?[{id:r.id,lat:p[0],lng:p[1],name:r.titel,label:r.titel,dim:state(r).k==='past',open:()=>location.hash='reise-'+r.id}]:[]}));
   else if(view==='fundgrube'&&near&&me){const d=f.filter(has).map(placeDot);setDots(d,[...d.slice(0,8),me])}
-  else setDots((view==='reise'?renderTrip():f).filter(has).map(placeDot));
+  else setDots((tips?t:f).filter(has).map(placeDot));
 }
-function route(){const h=location.hash.slice(1),o=view+cur;if(h.startsWith('reise-')){view='reise';cur=h.slice(6);if(o!==view+cur){packOpen=false;$('v-reise').innerHTML=''}}else{view=h==='fundgrube'?h:'reisen';cur=''}render();if(o!==view+cur&&h){const n=document.querySelector('nav');if(scrollY>n.offsetTop)scrollTo(0,n.offsetTop)}}
+const pos={};history.scrollRestoration='manual';
+function route(){const h=location.hash.slice(1),o=view+cur;pos[o]=scrollY;
+  if(h.startsWith('reise-')){const m=h.slice(6).match(/^(.*?)(?:\/(aufgaben|packen|tipps))?$/);view='reise';cur=m[1];seg=m[2]||''}else{view=['reisen','fundgrube'].includes(h)?h:'heute';cur=seg=''}
+  if(o!==view+cur){mapOn=false;$('v-reise').innerHTML=''}
+  render();if(o!==view+cur)scrollTo(0,view==='reise'?0:pos[view]||0)}
+$('m-list').onclick=()=>{mapOn=false;render()};$('m-map').onclick=()=>{mapOn=true;render();scrollTo(0,0)};
+$('filt').onclick=()=>{filtOpen=!filtOpen;render()};
 addEventListener('hashchange',route);
-for(const i of['f-q','f-land','f-ort','f-art','f-st'])$(i).addEventListener('input',()=>{shown=48;render()});
+for(const i of['f-q','f-land','f-ort','f-art','f-st'])$(i).addEventListener('input',()=>{shown=30;render()});
 /* ---------- In meiner Nähe ---------- */
-function locate(){near=true;shown=48;render();const no=t=>{if(!me)near=false;render();toast(t)};
+function locate(){near=true;shown=30;render();const no=t=>{if(!me)near=false;render();toast(t)};
   if(!navigator.geolocation)return no('Dieses Gerät gibt keinen Standort weiter.');
   navigator.geolocation.getCurrentPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude,at:Date.now()};if(near)render()},
     e=>no(e.code===1?'Kein Zugriff auf den Standort. Bitte in den Einstellungen des Geräts unter „Datenschutz“ und „Ortungsdienste“ erlauben.':'Der Standort wurde nicht gefunden. Bitte noch einmal versuchen.'),{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
@@ -211,14 +222,17 @@ $('near').onclick=()=>{if(near){near=false;me=null;render()}else locate()};
 let shownDay=iso(new Date());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(near&&me&&Date.now()-me.at>12e4)locate();
   if(shownDay!==iso(new Date())){shownDay=iso(new Date());render()}});
-$('more').onclick=()=>{shown+=48;render()};
+$('more').onclick=()=>{shown+=30;render()};
 
 /* ---------- Speichern ---------- */
 let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,2600)}
 async function write(fn,ok){try{await fn();toast(ok);return true}catch(e){toast('Nicht gespeichert. Der Speicher auf dem Gerät ist voll oder gesperrt.');render();return false}}
 document.addEventListener('change',e=>{const d=e.target.dataset;if(d.pack!==undefined){const r=R.find(x=>x.id===cur),p=r?.packliste[+d.pack];if(p)write(()=>store.setPacked(r.id,p.t,e.target.checked),e.target.checked?'Eingepackt':'Wieder offen');return}if(d.task===undefined)return;const r=R.find(x=>x.id===d.task);if(!r)return;
   write(()=>store.setTask(r.id,r.aufgaben[+d.i].t,e.target.checked),e.target.checked?'Erledigt':'Wieder offen')});
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.place)placeDlg(d.place);else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip);
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.place)placeDlg(d.place);
+  else if(d.seg!==undefined){history.replaceState(null,'','#reise-'+cur+(d.seg?'/'+d.seg:''));seg=d.seg;mapOn=false;render();scrollTo(0,0)}
+  else if(d.pages){const r=R.find(x=>x.id===d.pages);if(r)open('Seiten zu '+r.titel,`<div class="row">${linkBtns(pageList(r))}</div>`)}
+  else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip);
   else if(d.near){location.hash='fundgrube';locate()}
   else if(d.unpack!==undefined||d.packfrom!==undefined){const r=R.find(x=>x.id===cur);if(!r)return;
     if(d.unpack!==undefined){const p=r.packliste[+d.unpack];if(p)write(()=>store.removePack(r.id,p.t),'Entfernt')}
@@ -270,7 +284,7 @@ function tripForm(id,v0){const r=id?R.find(x=>x.id===id):{status:'idee',radius:4
   <label class="full">Link zum Chat<small>Adresse des Threads, in dem wir diese Reise planen.</small>${inp('r-chat',r.chat,'type="url"')}</label>
   <label class="full">Links<small>Eine Zeile pro Link: Titel | https://…</small><textarea id="r-links">${esc((r.links||[]).map(l=>l.t+' | '+l.u).join('\n'))}</textarea></label>
   <label class="full">Orte auf der Karte<small>Koordinaten oder langer Google-Maps-Link, einer pro Zeile.</small><textarea id="r-pos">${esc(P)}</textarea></label><label>Umkreis für Tipps in km${inp('r-rad',r.radius||40,'type="number" min="1" max="2000"')}</label><label class="chk"><input type="checkbox" id="r-fremd" ${r.fremd?'checked':''}>Ich reise nicht selbst mit</label>${foot(id)}</form>`);
-  if($('sw'))$('sw').onclick=()=>placeForm();
+  if($('sw'))$('sw').onclick=()=>quickForm();
   wire('r',id,'reisen',()=>{const v=vals(),ln=k=>v[k].split('\n').map(s=>s.trim()).filter(Boolean);
     if(v['r-von']&&v['r-bis']&&v['r-bis']<v['r-von']){toast('Das Ende liegt vor dem Anfang.');return null}
     const pos=ln('r-pos').map(coords);if(pos.includes(null)){toast('Ein Kartenpunkt wurde nicht erkannt.');return null}
@@ -278,15 +292,15 @@ function tripForm(id,v0){const r=id?R.find(x=>x.id===id):{status:'idee',radius:4
     const links=ln('r-links').map(s=>{const i=s.lastIndexOf('|');return i<0?{t:'Link',u:s}:{t:s.slice(0,i).trim(),u:s.slice(i+1).trim()}});if(links.some(l=>!safe(l.u))){toast('Links müssen mit https:// beginnen.');return null}
     const geb=ln('r-geb').map(s=>{const m=s.match(/^(?:(\d{4}-\d\d-\d\d)(?:\s+(\d\d:\d\d))?)?\s*\|\s*([^|]+?)\s*(?:\|\s*(.*))?$/);return m&&{datum:m[1]||'',zeit:m[2]||'',t:m[3],info:m[4]||''}});if(geb.includes(null)){toast('Eine Zeile unter „Gebucht“ passt nicht zum Muster: Datum | Titel | Hinweis.');return null}
     return{gebucht:geb,titel:v['r-titel'].trim(),land:v['r-land'].trim(),status:v['r-status'],von:v['r-von'],bis:v['r-bis'],mit:v['r-mit'].trim(),kurz:v['r-kurz'].trim(),aufgaben:auf,chat:v['r-chat'].trim(),fremd:v['r-fremd'],links,punkte:pos.map(p=>({lat:p[0],lng:p[1]})),radius:+v['r-rad']||40}},v0)}
-$('add').onclick=()=>quickForm();
+$('add').onclick=()=>view==='reisen'?tripForm():quickForm();
 
 /* ---------- Sichern ---------- */
 const xml=s=>esc(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
 async function save(name,data){const f=new File([data],name,{type:name.endsWith('json')?'application/json':'application/vnd.google-earth.kml+xml'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);toast('Datei erstellt')}
-$('xjson').onclick=()=>save('reise-zentrale.json',JSON.stringify(store.raw(),null,1));
-$('xkml').onclick=()=>save('reise-tipps.kml','<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Reise-Tipps</name>'+O.filter(has).map(p=>`<Placemark><name>${xml(p.name)}</name><description>${xml([p.art,p.ort,p.notiz,p.info].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.lng},${p.lat}</coordinates></Point></Placemark>`).join('')+'</Document></kml>');
+const xjson=()=>save('reise-zentrale.json',JSON.stringify(store.raw(),null,1));
+const xkml=()=>save('reise-tipps.kml','<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Reise-Tipps</name>'+O.filter(has).map(p=>`<Placemark><name>${xml(p.name)}</name><description>${xml([p.art,p.ort,p.notiz,p.info].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.lng},${p.lat}</coordinates></Point></Placemark>`).join('')+'</Document></kml>');
 
 /* ---------- Einrichtung und Abgleich ---------- */
 const KEY_URL='https://github.com/settings/personal-access-tokens/new?name=Reise-App+iPhone&description=Zugriff+der+Reise-App+auf+reise-daten&target_name=Aod-fi&expires_in=365&contents=write';
@@ -300,9 +314,11 @@ function setup(){const need=!store.status().token&&!loaded.r;document.body.class
   $('setup').innerHTML=`<h2>Einmal verbinden</h2>${installed?'':'<p class="note" style="margin-top:12px">Du bist gerade im Browser. Sicherer ist die App vom Home-Bildschirm oder am Mac aus dem Dock, denn sie hat ihren eigenen Speicher. Dort den Schlüssel eintragen, nicht hier.</p>'}<ol><li><a href="${KEY_URL}" target="_blank" rel="noopener">Schlüssel bei GitHub anlegen</a></li><li>Bei „Expiration“ „Custom“ und ein Datum in etwa einem Jahr wählen</li><li>Bei „Repository access“ „Only select repositories“ und dann <b>reise-daten</b> wählen</li><li>Unten auf „Generate token“ tippen, kopieren und hier einfügen</li></ol>${keyForm}`;wireKey($('setup'),()=>{})}
 $('set').onclick=()=>{const s=store.status();
   open('Einstellungen',`<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?'Alles abgeglichen.':'Noch nicht verbunden.'))}</p><p class="soft">${s.lastSync?'Zuletzt '+esc(new Date(s.lastSync).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${s.open===1?'1 Änderung wartet':s.open+' Änderungen warten'} auf Verbindung.`:''}${gesichert?`<br>Zweite Sicherung außerhalb von GitHub: Stand ${esc(fmt(gesichert))}`:''}</p>
-  ${s.token?`<form id="uf"><label>Schlüssel gültig bis<input id="ubis" type="date" value="${esc(s.until)}"></label></form><div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details id="dk"><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
+  ${s.token?`<form id="uf"><label>Schlüssel gültig bis<input id="ubis" type="date" value="${esc(s.until)}"></label></form><label class="chk" style="margin-top:14px"><input type="checkbox" id="inapp" ${store.inApp(apple)?'checked':''}>Chats in der Claude-App öffnen</label><div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details><summary>Daten als Datei sichern</summary><div class="row"><button id="xjson">Alles als JSON</button><button id="xkml">Tipps als KML</button></div></details><details id="dk"><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
   if(!s.token)return;
   $('now').onclick=async()=>{$('now').disabled=true;await store.sync();const n=store.status();if($('now'))$('set').onclick();toast(n.state==='ok'?'Abgeglichen':n.message)};
+  $('inapp').onchange=()=>{store.setInApp($('inapp').checked);render();toast('Gemerkt')};
+  $('xjson').onclick=xjson;$('xkml').onclick=xkml;
   $('ubis').onchange=()=>{store.setUntil($('ubis').value);toast('Gemerkt')};$('uf').onsubmit=e=>e.preventDefault();
   wireKey($('dk'),()=>$('dlg').close());
   $('off').onclick=()=>{if($('off').dataset.sure){store.disconnect();location.hash='';location.reload()}else{$('off').dataset.sure=1;$('off').textContent='Wirklich entfernen?'}}};
@@ -318,5 +334,4 @@ function refresh(){const d=store.snapshot(),s=store.status(),k=JSON.stringify(d)
   setup()}
 store.onChange(refresh);
 route();refresh();store.sync();
-$('save').hidden=false;
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

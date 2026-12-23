@@ -4,6 +4,7 @@ Private Übersicht über Reisen und Tipps als Web-App für iPhone und Laptop. Hi
 
 - App: https://aod-fi.github.io/reise-app/ (in Safari öffnen, „Teilen“, „Zum Home-Bildschirm“)
 - `js/app.js`: Ansichten, Karte, Formulare
+- Threads öffnen über `claude://code/<session>` direkt die Claude-App ([Anleitung](https://support.claude.com/en/articles/14898120-open-the-claude-mobile-app-with-a-link)), abschaltbar in den Einstellungen
 - `js/store.js`: lokaler Speicher und Abgleich mit GitHub
 - `sw.js`: Offline-Speicher. Bei jeder Änderung `VERSION` erhöhen, sonst sehen Geräte die alte Fassung.
 
