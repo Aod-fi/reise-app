@@ -56,6 +56,10 @@ details.sec{margin-top:36px}details.sec summary{font-size:19px;font-weight:800}
 .book{list-style:none;margin:14px 0 0;padding:0}
 .book li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:16px;padding:12px 0;border-top:1px solid var(--line)}
 .book b{line-height:1.3}.book b small{display:block;font-size:15px;font-weight:600;color:var(--soft)}
+.now{margin-top:18px}.now ul{margin-top:8px}.book a{color:inherit;text-decoration:none}.book a:hover{text-decoration:underline}
+[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.pack li{align-items:center;padding-block:4px}.pack button{border-color:transparent;font-size:14px;color:var(--soft);padding-inline:8px}.pack label{padding-block:8px}
+.addrow{display:flex;gap:8px;margin-top:10px}.addrow input{flex:1}.addrow button{flex:none}
 .filters{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:8px;margin-top:14px}
 .places{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:0 28px;margin-top:10px}
 .place{padding:16px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:5px}
@@ -72,7 +76,7 @@ form{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
 label{display:grid;gap:4px;font-size:15px;font-weight:600;align-content:start}label small{font-weight:400;color:var(--soft);font-size:14px}
 .full{grid-column:1/-1}.chk{display:flex;align-items:center;gap:8px}.chk input{width:22px;height:22px;min-height:0;accent-color:var(--red)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;z-index:9;max-width:90vw}
-@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr);gap:32px}.cols>.todos{order:-1}.filters{grid-template-columns:1fr 1fr}.filters :first-child{grid-column:1/-1}}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr);gap:32px}.filters{grid-template-columns:1fr 1fr}.filters :first-child{grid-column:1/-1}}
 @media(max-width:560px){.trip{grid-template-columns:70px minmax(0,1fr);gap:12px}.trip .st{grid-column:2;justify-self:start}.day{font-size:26px}form{grid-template-columns:minmax(0,1fr)}nav a{padding:10px 9px}nav button{padding:8px 11px}#zin,#zout{display:none}.zoom{top:12px;bottom:auto}}
 /* Als App: Streifen hinter Uhr und Akku */
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--sea);z-index:6}

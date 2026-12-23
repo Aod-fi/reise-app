@@ -7,13 +7,17 @@ const safe=u=>/^https:\/\//.test(u||'')?u:'';
 const ARTEN=['Restaurant','Café','Bar','Hotel','Strand','Natur','Aktivität','Sehenswert','Aussicht','Einkaufen','Sonstiges'];
 const STATI=['gemerkt','war da','eher nicht'];
 const RST=[['idee','Idee'],['planung','In Planung'],['gebucht','Gebucht'],['vorbei','Vorbei']];
-let R=[],O=[],loaded={r:false,o:false},shown=48,view='reisen',cur='',projekt='';
+let R=[],O=[],loaded={r:false,o:false},shown=48,view='reisen',cur='',projekt='',gesichert='';
+/* Eigener Standort: nur im Arbeitsspeicher, wird nie gespeichert oder verschickt */
+let me=null,near=false,packOpen=false;
 
 /* ---------- Datum ---------- */
 const day=s=>{if(!/^\d{4}-\d\d-\d\d$/.test(s||''))return null;const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const today=()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate())};
 const until=s=>{const d=day(s);return d?Math.round((d-today())/864e5):null};
 const fmt=(s,o={day:'numeric',month:'short',year:'numeric'})=>{const d=day(s);return d?d.toLocaleDateString('de-DE',o):''};
+const rel=n=>n===0?'Heute':n===1?'Morgen':n===-1?'Gestern':n<0?`Vor ${-n} Tagen`:`In ${n} Tagen`;
+const iso=t=>[t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-');
 const span=r=>r.von&&r.bis?fmt(r.von,{day:'numeric',month:'short'})+' bis '+fmt(r.bis):r.von?'ab '+fmt(r.von):'Zeitraum offen';
 function state(r){
   const a=until(r.von),b=until(r.bis||r.von);
@@ -29,11 +33,13 @@ const has=p=>typeof p.lat==='number'&&typeof p.lng==='number';
 /* Punkte liegen in der Datenbank als [{lat,lng}], ältere Einträge auch als [lat,lng] */
 const pts=r=>(Array.isArray(r.punkte)?r.punkte:[]).map(p=>Array.isArray(p)?p:[p.lat,p.lng]).filter(p=>p.every(n=>typeof n==='number'));
 const fits=(r,p)=>p.reise===r.id||(has(p)&&pts(r).some(q=>km(q[0],q[1],p.lat,p.lng)<=(r.radius||40)));
+const dist=p=>me&&has(p)?km(me.lat,me.lng,p.lat,p.lng):Infinity;
+const far=d=>d<.095?Math.max(10,Math.round(d*100)*10)+' m':d<1?Math.round(d*20)*50+' m':d.toLocaleString('de-DE',{maximumFractionDigits:d<10?1:0})+' km';
 const mapsUrl=p=>safe(p.maps)||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(has(p)&&!p.name?p.lat+','+p.lng:[p.name,p.ort,p.land].filter(Boolean).join(', '));
 
 /* ---------- Karte ---------- */
 const cv=$('map'),cx=cv.getContext('2d'),proj=d3.geoMercator();
-let W=0,H=0,land=null,lines=null,tf=d3.zoomIdentity,dots=[],marks=[];
+let W=0,H=0,land=null,lines=null,tf=d3.zoomIdentity,dots=[],focus=null,marks=[];
 const css=n=>{const e=document.createElement('i');e.style.color='var('+n+')';document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c};
 let col={};const colors=()=>{for(const n of['--sea','--land','--border','--red','--onred'])col[n]=css(n)};
 const base=()=>W/(2*Math.PI);
@@ -54,6 +60,7 @@ function draw(){
     cx.beginPath();cx.arc(m.x,m.y,r,0,7);cx.fillStyle=m.items.every(i=>i.dim)?'#fff':col['--red'];cx.fill();cx.lineWidth=2;cx.strokeStyle=m.items.every(i=>i.dim)?col['--red']:'#fff';cx.stroke();
     if(n>1){cx.font='800 13px Overpass,sans-serif';cx.textAlign='center';cx.fillStyle=m.items.every(i=>i.dim)?'#10232b':col['--onred'];cx.fillText(n,m.x,m.y+1)}
     boxes.push([m.x-r,m.y-r,m.x+r,m.y+r])}
+  if(near&&me){const p=place(me.lat,me.lng);if(p){cx.beginPath();cx.arc(p[0],p[1],8,0,7);cx.fillStyle='#1673ff';cx.fill();cx.lineWidth=3;cx.strokeStyle='#fff';cx.stroke();boxes.push([p[0]-9,p[1]-9,p[0]+9,p[1]+9])}}
   cx.font='600 14px Overpass,sans-serif';
   for(const m of [...marks].sort((a,b)=>b.items.length-a.items.length)){
     const names=[...new Set(m.items.map(i=>i.label))],t=m.items.length===1?m.items[0].name:names.length===1?names[0]:names[0]+' +'+(names.length-1);
@@ -67,7 +74,7 @@ let raf=0;const redraw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(
 const zoom=d3.zoom().scaleExtent([.5,60000]).filter(e=>e.type==='wheel'?e.ctrlKey||e.metaKey:e.type.startsWith('touch')?e.touches.length>1:!e.button).on('zoom',e=>{tf=e.transform;redraw()});
 const sel=d3.select(cv).call(zoom);
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
-function fit(anim=true){
+function fit(anim=true,dots=focus||allDots()){
   if(!W)return;let t;
   if(!dots.length)t=d3.zoomIdentity.translate(W/2,H/2+W*.12).scale(1);
   else{const m=dots.map(d=>[d.lng*Math.PI/180,-Math.log(Math.tan(Math.PI/4+d.lat*Math.PI/360))]),x=d3.extent(m,d=>d[0]),y=d3.extent(m,d=>d[1]),b=base();
@@ -80,10 +87,10 @@ cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),x=e.clientX-b
   if(it.length===1){it[0].open();return}
   const same=it.every(i=>Math.abs(i.lat-it[0].lat)<2e-4&&Math.abs(i.lng-it[0].lng)<2e-4);
   if(same||tf.k>4e4){listDlg(it);return}
-  const old=dots;dots=it;fit();dots=old});
+  fit(true,it)});
 $('zin').onclick=()=>sel.transition().duration(200).call(zoom.scaleBy,2);
 $('zout').onclick=()=>sel.transition().duration(200).call(zoom.scaleBy,.5);
-$('zall').onclick=()=>fit();
+$('zall').onclick=()=>fit(true,dots);
 cv.addEventListener('touchmove',e=>{if(e.touches.length===1)hint('Karte mit zwei Fingern verschieben')},{passive:true});
 cv.addEventListener('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)hint('Zum Zoomen Strg oder ⌘ halten')},{passive:true});
 let ht;function hint(t){$('hint').textContent=t;$('hint').hidden=false;clearTimeout(ht);ht=setTimeout(()=>$('hint').hidden=true,1600)}
@@ -93,8 +100,9 @@ new MutationObserver(()=>{colors();redraw()}).observe(document.documentElement,{
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{colors();redraw()});
 fetch('laender.json').then(r=>r.json()).then(t=>{land=topojson.merge(t,t.objects.countries.geometries);lines=topojson.mesh(t,t.objects.countries,(a,b)=>a!==b);redraw()}).catch(()=>hint('Kartenumriss konnte nicht geladen werden'));
 document.fonts?.ready.then(redraw);
+const allDots=()=>dots;
 let sig='';
-function setDots(list){dots=list;const s=view+cur+list.map(d=>d.id).join();if(s!==sig){sig=s;fit()}redraw()}
+function setDots(list,f=null){dots=list;focus=f;const s=view+cur+(f?me.lat+','+me.lng:'')+list.map(d=>d.id).join();if(s!==sig){sig=s;fit()}redraw()}
 const placeDot=p=>({id:p.id,lat:p.lat,lng:p.lng,name:p.name,label:p.ort||p.land||p.name,dim:p.status==='war da'||p.status==='eher nicht',open:()=>placeDlg(p.id)});
 
 /* ---------- Ansichten ---------- */
@@ -107,11 +115,22 @@ const cut=(t,n)=>{t=t||'';return t.length>n?t.slice(0,t.lastIndexOf(' ',n))+' �
 /* Reisen ohne eigenen Thread führen in den Projekt-Chat */
 const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" href="${esc(r.chat)}" target="_blank" rel="noopener">Chat öffnen</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">Im Projekt-Chat starten</a>`:'';
 const loading=k=>!loaded[k]?'<p class="empty">Wird geladen …</p>':'';
-function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(fmt(t.bis))}</b>`:''}</li>`}
+function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(!t.done&&n<0?'Überfällig':!t.done&&n<2?rel(n):fmt(t.bis))}</b>`:''}</li>`}
+/* Heute: die nächsten Termine aller eigenen Reisen. Heutiges bleibt den ganzen Tag stehen, weil Uhrzeiten Ortszeiten sind. */
+function renderToday(){
+  $('heute').textContent='Heute, '+today().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+  const own=R.filter(r=>!r.fremd&&r.status!=='idee'),all=own.flatMap(r=>r.gebucht.filter(g=>until(g.datum)>=0&&g.datum).map(g=>({r,g}))).sort((a,b)=>when(a.g).localeCompare(when(b.g)));
+  const pack=own.filter(r=>{const n=until(r.von);return n!==null&&n>=0&&n<=7&&r.packliste.some(p=>!p.done)});
+  // Mindestens drei Termine und zwei Tage, einen Tag aber nie mittendrin abschneiden
+  const upTo=[all[2]?.g.datum||'9999',[...new Set(all.map(x=>x.g.datum))][1]||'9999'].sort().pop();
+  $('dates').innerHTML=loading('r')||all.filter(x=>x.g.datum<=upTo).map(({r,g})=>{const n=until(g.datum);return `<li><b class="${n<2?'late':''}">${esc(rel(n))}<small>${esc(fmt(g.datum,{day:'numeric',month:'short'}))}</small></b><div><h3><a href="#reise-${esc(r.id)}">${g.zeit?esc(g.zeit)+' Uhr, ':''}${esc(g.t)}</a></h3><p class="soft">${esc([r.titel,g.info].filter(Boolean).join(': '))}</p></div></li>`}).join('')
+    +pack.map(r=>`<li><b>Packen</b><div><h3><a href="#reise-${esc(r.id)}">${esc(r.titel)}</a></h3><p class="soft">${r.packliste.filter(p=>p.done).length} von ${r.packliste.length} eingepackt</p></div></li>`).join('')
+    ||'<li style="display:block" class="soft">Keine gebuchten Termine eingetragen.</li>'}
 function renderTrips(){
+  renderToday();
   const act=R.filter(r=>state(r).k!=='past').sort(byDate),old=R.filter(r=>state(r).k==='past').sort((a,b)=>byDate(b,a));
   const pastDated=old.filter(r=>r.von).concat(old.filter(r=>!r.von));
-  $('next').innerHTML=loading('r')||act.map(tripRow).join('')||'<p class="empty">Noch keine Reise geplant. Lege mit „Neu“ die erste an.</p>';
+  $('next').innerHTML=loading('r')||act.map(tripRow).join('')||'<p class="empty">Noch keine Reise geplant. Über „Neu“ und „Reise anlegen“ kommt die erste dazu.</p>';
   $('past').innerHTML=loading('r')||pastDated.map(tripRow).join('')||'<p class="empty">Noch keine.</p>';
   const open=act.flatMap(r=>(r.aufgaben||[]).map((t,i)=>({r,t,i}))).filter(x=>!x.t.done).sort((a,b)=>(a.t.bis||'9999').localeCompare(b.t.bis||'9999'));
   const soon=open.filter(x=>x.t.bis&&until(x.t.bis)<=14),rest=open.filter(x=>!soon.includes(x)),li=x=>taskLi(x.r,x.t,x.i,true);
@@ -127,47 +146,80 @@ function renderTrips(){
 }
 function filtered(){const q=$('f-q').value.trim().toLowerCase(),l=$('f-land').value,o=$('f-ort').value,a=$('f-art').value,s=$('f-st').value;
   return O.filter(p=>(!l||p.land===l)&&(!o||p.ort===o)&&(!a||p.art===a)&&(!s||(s==='fav'?p.fav:p.status===s))&&(!q||[p.name,p.ort,p.land,p.art,p.info,p.notiz,p.quelle].join(' ').toLowerCase().includes(q)))
-   .sort((x,y)=>(y.erfasst||'').localeCompare(x.erfasst||'')||(y.fav?1:0)-(x.fav?1:0)||(x.name||'').localeCompare(y.name||'','de'))}
+   .sort((x,y)=>(near&&me?(dist(x)-dist(y)||0):0)||(y.erfasst||'').localeCompare(x.erfasst||'')||(y.fav?1:0)-(x.fav?1:0)||(x.name||'').localeCompare(y.name||'','de'))}
 function opts(id,all,vals){const e=$(id),v=e.value,h=`<option value="">${all}</option>`+vals.map(x=>Array.isArray(x)?`<option value="${esc(x[0])}">${esc(x[1])}</option>`:`<option>${esc(x)}</option>`).join('');if(e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h;e.value=v;if(e.selectedIndex<0)e.value=''}}
-function card(p){const src=safe(p.quelleUrl);return `<article class="place"><h3>${p.fav?'<span class="fav" title="Favorit">★</span> ':''}${esc(p.name)}</h3><p class="soft">${esc([p.art,p.ort,p.land].filter(Boolean).join(', '))}${p.status&&p.status!=='gemerkt'?' · <b>'+esc(p.status)+'</b>':''}${has(p)?'':' · ohne Kartenpunkt'}</p>${p.notiz?`<p class="note">${esc(p.notiz)}</p>`:''}<p>${esc((p.info||'').length>170?p.info.slice(0,165)+' …':p.info)}</p>${p.quelle?`<p class="soft">Quelle: ${src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle)}</p>`:''}<div class="acts"><button data-place="${esc(p.id)}">Details</button><a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a></div></article>`}
+function card(p){const src=safe(p.quelleUrl);return `<article class="place"><h3>${p.fav?'<span class="fav" title="Favorit">★</span> ':''}${esc(p.name)}</h3><p class="soft">${esc([p.art,p.ort,p.land].filter(Boolean).join(', '))}${p.status&&p.status!=='gemerkt'?' · <b>'+esc(p.status)+'</b>':''}${has(p)?near&&me?` · <b>${esc(far(dist(p)))}</b>`:'':' · ohne Kartenpunkt'}</p>${p.ergaenzen?'<p class="soft">Claude ergänzt noch Angaben</p>':''}${p.notiz?`<p class="note">${esc(p.notiz)}</p>`:''}<p>${esc((p.info||'').length>170?p.info.slice(0,165)+' …':p.info)}</p>${p.quelle?`<p class="soft">Quelle: ${src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle)}</p>`:''}<div class="acts"><button data-place="${esc(p.id)}">Details</button><a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a></div></article>`}
 function renderPlaces(){
   const u=(f,l=O)=>[...new Set(l.map(p=>p[f]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
   opts('f-land','Alle Länder',u('land'));const l=$('f-land').value;opts('f-ort','Alle Orte',u('ort',l?O.filter(p=>p.land===l):O));opts('f-art','Alle Arten',u('art'));opts('f-st','Jeder Status',[['fav','Favoriten'],...STATI]);
   const f=filtered();$('fcount').textContent=loaded.o?(f.length===O.length?`${O.length} Tipps in der Fundgrube`:`${f.length} von ${O.length} Tipps`):'Fundgrube';
+  const on=near&&!!me,first=on?f.find(has):null;$('near').setAttribute('aria-pressed',near);$('nearn').hidden=!near;
+  $('nearn').textContent=!me?'Standort wird gesucht …':first?`Nach Entfernung sortiert, der nächste Tipp ist ${far(dist(first))} entfernt. Dein Standort bleibt auf diesem Gerät.`:'Keiner dieser Tipps hat einen Kartenpunkt.';
   $('places').innerHTML=loading('o')||f.slice(0,shown).map(card).join('')||'<p class="empty">Kein Tipp passt zu diesen Filtern.</p>';
   $('more').hidden=f.length<=shown;return f}
+const when=g=>(g.datum||'9999')+(g.zeit||'99');
 /* Gebuchtes: nur was man unterwegs nachsieht, nie Buchungsnummern oder Türcodes */
-const bookings=r=>{const g=(r.gebucht||[]).slice().sort((a,b)=>((a.datum||'9999')+(a.zeit||'99')).localeCompare((b.datum||'9999')+(b.zeit||'99')));
+const bookings=r=>{const g=(r.gebucht||[]).slice().sort((a,b)=>when(a).localeCompare(when(b)));
   return g.length?`<h2 class="sec">Gebucht</h2><ul class="book">${g.map(x=>`<li><b>${esc(fmt(x.datum,{day:'numeric',month:'short'})||'Offen')}${x.zeit?`<small>${esc(x.zeit)} Uhr</small>`:''}</b><div><h3>${esc(x.t)}</h3>${x.info?`<p class="soft">${esc(x.info)}</p>`:''}</div></li>`).join('')}</ul>`:''};
+/* Packliste */
+const GRUND=['Reisepass oder Ausweis','Kreditkarte und Bargeld','Krankenversicherung und Auslandsschutz','Führerschein','Handy und Ladekabel','Powerbank','Reiseadapter','Kopfhörer','Medikamente','Zahnbürste und Kulturbeutel','Sonnenschutz','Unterwäsche und Socken','T-Shirts','Hosen','Pullover oder Jacke','Schuhe','Badesachen','Sonnenbrille','Trinkflasche','Wäschebeutel'];
+function packing(r,s){const L=r.packliste,n=L.filter(p=>p.done).length;if(s.k==='past'&&!L.length)return'';
+  const from=R.filter(x=>x.id!==r.id&&x.packliste.length).sort((a,b)=>byDate(b,a)).slice(0,4);
+  return `<details class="sec" id="pack" ${packOpen?'open':''}><summary>Packliste${L.length?`: ${n} von ${L.length} eingepackt`:''}</summary>
+  <ul class="todo pack">${L.map((p,i)=>`<li><input type="checkbox" id="k-${i}" data-pack="${i}" ${p.done?'checked':''}><label for="k-${i}" style="font-weight:400;display:block" class="${p.done?'done':''}">${esc(p.t)}</label><button data-unpack="${i}" aria-label="${esc(p.t)} von der Liste nehmen">Entfernen</button></li>`).join('')}</ul>
+  <form class="addrow" id="pform"><input id="pnew" maxlength="120" placeholder="Was muss mit?" aria-label="Neuer Eintrag" autocomplete="off" required><button>Hinzufügen</button></form>
+  ${L.length?'':`<div class="row"><button data-packfrom="">Grundliste einfügen</button>${from.map(x=>`<button data-packfrom="${esc(x.id)}">Von „${esc(x.titel)}“ übernehmen</button>`).join('')}</div>`}</details>`}
+document.addEventListener('toggle',e=>{if(e.target.id==='pack')packOpen=e.target.open},true);
+document.addEventListener('submit',async e=>{if(e.target.id!=='pform')return;e.preventDefault();const t=$('pnew').value.trim(),r=R.find(x=>x.id===cur);if(!t||!r)return;
+  if(r.packliste.some(p=>p.t===t)){toast('Steht schon auf der Liste');return}
+  $('pnew').value='';if(!await write(()=>store.addPack(r.id,[t]),'Hinzugefügt'))$('pnew').value=t;$('pnew')?.focus()});
 function renderTrip(){
   const r=R.find(x=>x.id===cur),v=$('v-reise');
   if(!r){v.innerHTML=loading('r')||'<p class="empty">Diese Reise gibt es nicht mehr. <a href="#reisen">Zu allen Reisen</a></p>';return[]}
   const s=state(r),tips=O.filter(p=>fits(r,p)).sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)||a.name.localeCompare(b.name,'de')),T=r.aufgaben||[];
   const groups=ARTEN.concat([...new Set(tips.map(p=>p.art))].filter(a=>!ARTEN.includes(a))).map(a=>[a,tips.filter(p=>p.art===a)]).filter(g=>g[1].length);
+  // Angefangenes nicht verlieren, wenn der Abgleich die Ansicht neu aufbaut
+  const draft=$('pnew')&&{v:$('pnew').value,f:document.activeElement===$('pnew')};
   v.innerHTML=`<p><a href="#reisen">Alle Reisen</a></p><p style="margin-top:14px"><span class="st ${esc(s.k)}">${esc(s.t)}</span></p><p style="margin-top:12px;max-width:70ch">${esc(r.kurz)}</p>
   <div class="row">${(r.links||[]).filter(l=>safe(l.u)).map(l=>`<a class="btn" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t||'Link')} öffnen</a>`).join('')}<button data-edit-trip="${esc(r.id)}">Bearbeiten</button></div>
   ${bookings(r)}<h2 class="sec">Aufgaben und Fristen</h2><ul class="todo">${T.map((t,i)=>taskLi(r,t,i)).join('')||'<li style="display:block" class="soft">Noch keine. Über „Bearbeiten“ ergänzen.</li>'}</ul>
+  ${packing(r,s)}
   <h2 class="sec">${tips.length} ${tips.length===1?'Tipp':'Tipps'} in der Gegend</h2><p class="soft">Aus der Fundgrube, höchstens ${esc(r.radius||40)} km von den Orten dieser Reise oder ihr direkt zugeordnet.</p>
   ${groups.map(g=>`<h3 style="margin-top:24px">${esc(g[0])}</h3><div class="places">${g[1].map(card).join('')}</div>`).join('')}`;
+  if(draft&&$('pnew')){$('pnew').value=draft.v;if(draft.f)$('pnew').focus({preventScroll:true})}
   return tips}
 function render(){
   for(const k of['reisen','fundgrube','reise'])$('v-'+k).hidden=view!==k;
   for(const k of['reisen','fundgrube'])if(k===view||(k==='reisen'&&view==='reise'))$('n-'+k).setAttribute('aria-current','page');else $('n-'+k).removeAttribute('aria-current');
   renderTrips();const f=renderPlaces();
   if(view==='reisen')setDots(R.flatMap(r=>{const p=pts(r)[0];return p?[{id:r.id,lat:p[0],lng:p[1],name:r.titel,label:r.titel,dim:state(r).k==='past',open:()=>location.hash='reise-'+r.id}]:[]}));
+  else if(view==='fundgrube'&&near&&me){const d=f.filter(has).map(placeDot);setDots(d,[...d.slice(0,8),me])}
   else setDots((view==='reise'?renderTrip():f).filter(has).map(placeDot));
 }
-function route(){const h=location.hash.slice(1),o=view+cur;if(h.startsWith('reise-')){view='reise';cur=h.slice(6)}else{view=h==='fundgrube'?h:'reisen';cur=''}render();if(o!==view+cur&&h){const n=document.querySelector('nav');if(scrollY>n.offsetTop)scrollTo(0,n.offsetTop)}}
+function route(){const h=location.hash.slice(1),o=view+cur;if(h.startsWith('reise-')){view='reise';cur=h.slice(6);if(o!==view+cur){packOpen=false;$('v-reise').innerHTML=''}}else{view=h==='fundgrube'?h:'reisen';cur=''}render();if(o!==view+cur&&h){const n=document.querySelector('nav');if(scrollY>n.offsetTop)scrollTo(0,n.offsetTop)}}
 addEventListener('hashchange',route);
 for(const i of['f-q','f-land','f-ort','f-art','f-st'])$(i).addEventListener('input',()=>{shown=48;render()});
+/* ---------- In meiner Nähe ---------- */
+function locate(){near=true;shown=48;render();const no=t=>{if(!me)near=false;render();toast(t)};
+  if(!navigator.geolocation)return no('Dieses Gerät gibt keinen Standort weiter.');
+  navigator.geolocation.getCurrentPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude,at:Date.now()};if(near)render()},
+    e=>no(e.code===1?'Kein Zugriff auf den Standort. Bitte in den Einstellungen des Geräts unter „Datenschutz“ und „Ortungsdienste“ erlauben.':'Der Standort wurde nicht gefunden. Bitte noch einmal versuchen.'),{enableHighAccuracy:true,timeout:15000,maximumAge:60000})}
+$('near').onclick=()=>{if(near){near=false;me=null;render()}else locate()};
+let shownDay=iso(new Date());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(near&&me&&Date.now()-me.at>12e4)locate();
+  if(shownDay!==iso(new Date())){shownDay=iso(new Date());render()}});
 $('more').onclick=()=>{shown+=48;render()};
 
 /* ---------- Speichern ---------- */
 let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,2600)}
 async function write(fn,ok){try{await fn();toast(ok);return true}catch(e){toast('Nicht gespeichert. Der Speicher auf dem Gerät ist voll oder gesperrt.');render();return false}}
-document.addEventListener('change',e=>{const d=e.target.dataset;if(d.task===undefined)return;const r=R.find(x=>x.id===d.task);if(!r)return;
+document.addEventListener('change',e=>{const d=e.target.dataset;if(d.pack!==undefined){const r=R.find(x=>x.id===cur),p=r?.packliste[+d.pack];if(p)write(()=>store.setPacked(r.id,p.t,e.target.checked),e.target.checked?'Eingepackt':'Wieder offen');return}if(d.task===undefined)return;const r=R.find(x=>x.id===d.task);if(!r)return;
   write(()=>store.setTask(r.id,r.aufgaben[+d.i].t,e.target.checked),e.target.checked?'Erledigt':'Wieder offen')});
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.place)placeDlg(d.place);else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip)});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.place)placeDlg(d.place);else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip);
+  else if(d.near){location.hash='fundgrube';locate()}
+  else if(d.unpack!==undefined||d.packfrom!==undefined){const r=R.find(x=>x.id===cur);if(!r)return;
+    if(d.unpack!==undefined){const p=r.packliste[+d.unpack];if(p)write(()=>store.removePack(r.id,p.t),'Entfernt')}
+    else write(()=>store.addPack(r.id,d.packfrom?R.find(x=>x.id===d.packfrom).packliste.map(p=>p.t):GRUND),'Liste eingefügt')}});
 
 /* ---------- Dialoge ---------- */
 function open(t,h){$('dt').textContent=t;$('db').innerHTML=h;if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0}
@@ -185,6 +237,16 @@ function wire(kind,id,coll,build,v0){
   const f=$('db').querySelector('form');f.addEventListener('submit',async e=>{e.preventDefault();const d=build();if(!d)return;$('ok').disabled=true;
     const good=await write(()=>id?store.update(coll+'/'+id,d,was):store.add(coll,d),'Gespeichert');if(good)$('dlg').close();else if($('ok'))$('ok').disabled=false});
   if($('del'))$('del').onclick=async()=>{if($('del').dataset.sure){if(await write(()=>store.remove(coll+'/'+id),'Gelöscht'))$('dlg').close()}else{$('del').dataset.sure=1;$('del').textContent='Wirklich löschen?'}}}
+/* Schneller Tipp: Den Rest ergänzt Claude beim täglichen Lauf (Feld "ergaenzen") */
+function quickForm(){const reise=view==='reise'?cur:'';
+  open('Neuer Tipp',`<form><label class="full">Name${inp('p-name','','required maxlength="140" autocomplete="off"')}</label>
+  <label class="full">Meine Notiz<small>Zum Beispiel Ort, wer es empfohlen hat oder was gut ist.</small><textarea id="p-notiz"></textarea></label>
+  <label class="full">Link<small>Kann leer bleiben.</small>${inp('p-url','','type="url"')}</label>
+  <p class="full soft">Art, Ort, Beschreibung und Kartenpunkt ergänzt Claude beim nächsten täglichen Lauf.</p>${foot()}</form>
+  <div class="row"><button type="button" id="full">Alle Felder selbst ausfüllen</button><button type="button" id="sw">Reise anlegen</button></div>`);
+  $('sw').onclick=()=>tripForm();$('full').onclick=()=>placeForm('',vals());
+  wire('p','','orte',()=>{const v=vals(),name=v['p-name'].trim(),url=v['p-url'].trim();if(!name){toast('Bitte einen Namen eintragen.');return null}if(url&&!safe(url)){toast('Der Link muss mit https:// beginnen.');return null}
+    return{name,notiz:v['p-notiz'].trim(),quelleUrl:url,quelle:'',art:'Sonstiges',status:'gemerkt',ort:'',land:'',info:'',maps:'',reise,fav:false,lat:null,lng:null,erfasst:iso(new Date()),ergaenzen:true}})}
 function placeForm(id,v0){const p=id?O.find(x=>x.id===id):{status:'gemerkt',art:'Restaurant',reise:view==='reise'?cur:''};if(!p)return;
   open(id?'Tipp bearbeiten':'Neuer Tipp',`${id?'':'<div class="row"><button type="button" id="sw">Stattdessen eine Reise anlegen</button></div>'}<form>
   <label class="full">Name${inp('p-name',p.name,'required maxlength="140"')}</label><label>Art${sl('p-art',ARTEN.includes(p.art)?ARTEN:[...ARTEN,p.art],p.art)}</label><label>Status${sl('p-status',STATI,p.status)}</label>
@@ -192,11 +254,11 @@ function placeForm(id,v0){const p=id?O.find(x=>x.id===id):{status:'gemerkt',art:
   <label class="full">Meine Notiz<textarea id="p-notiz">${esc(p.notiz)}</textarea></label><label class="full">Beschreibung<textarea id="p-info">${esc(p.info)}</textarea></label>
   <label class="full">Kartenpunkt<small>Koordinaten oder langer Google-Maps-Link. Leer lassen, wenn unbekannt.</small>${inp('p-pos',has(p)?p.lat+', '+p.lng:'')}</label>
   <label>Quelle${inp('p-quelle',p.quelle,'placeholder="z. B. Instagram"')}</label><label>Link zur Quelle${inp('p-url',p.quelleUrl,'type="url"')}</label>
-  <label>Gehört zu${sl('p-reise',[['','keiner Reise'],...R.slice().sort(byDate).map(r=>[r.id,r.titel])],p.reise||'')}</label><label class="chk">${`<input type="checkbox" id="p-fav" ${p.fav?'checked':''}>`}Favorit</label>${foot(id)}</form>`);
+  <label>Gehört zu${sl('p-reise',[['','keiner Reise'],...R.slice().sort(byDate).map(r=>[r.id,r.titel])],p.reise||'')}</label><label class="chk">${`<input type="checkbox" id="p-fav" ${p.fav?'checked':''}>`}Favorit</label><label class="chk full"><input type="checkbox" id="p-erg" ${p.ergaenzen?'checked':''}>Claude soll fehlende Angaben ergänzen</label>${foot(id)}</form>`);
   if($('sw'))$('sw').onclick=()=>tripForm();
   wire('p',id,'orte',()=>{const v=vals(),raw=v['p-pos'].trim(),c=coords(raw);if(raw&&!c){toast('Kartenpunkt nicht erkannt. Kurze Google-Links enthalten keine Koordinaten.');return null}
-    const d={name:v['p-name'].trim(),art:v['p-art'],status:v['p-status'],ort:v['p-ort'].trim(),land:v['p-land'].trim(),notiz:v['p-notiz'].trim(),info:v['p-info'].trim(),quelle:v['p-quelle'].trim(),quelleUrl:v['p-url'].trim(),reise:v['p-reise'],fav:v['p-fav'],lat:c?c[0]:null,lng:c?c[1]:null};
-    if(!id){const t=new Date();d.erfasst=[t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-');d.maps=/^https:\/\//.test(raw)?raw:''}return d},v0)}
+    const d={name:v['p-name'].trim(),art:v['p-art'],status:v['p-status'],ort:v['p-ort'].trim(),land:v['p-land'].trim(),notiz:v['p-notiz'].trim(),info:v['p-info'].trim(),quelle:v['p-quelle'].trim(),quelleUrl:v['p-url'].trim(),reise:v['p-reise'],fav:v['p-fav'],ergaenzen:v['p-erg'],lat:c?c[0]:null,lng:c?c[1]:null};
+    if(!id){d.erfasst=iso(new Date());d.maps=/^https:\/\//.test(raw)?raw:''}return d},v0)}
 function tripForm(id,v0){const r=id?R.find(x=>x.id===id):{status:'idee',radius:40};if(!r)return;const P=pts(r).map(p=>p.join(', ')).join('\n');
   open(id?'Reise bearbeiten':'Neue Reise',`${id?'':'<div class="row"><button type="button" id="sw">Stattdessen einen Tipp anlegen</button></div>'}<form><label class="full">Titel${inp('r-titel',r.titel,'required maxlength="100"')}</label><label>Land${inp('r-land',r.land)}</label><label>Status${sl('r-status',RST,r.status)}</label>
   <label>Von${inp('r-von',r.von,'type="date"')}</label><label>Bis${inp('r-bis',r.bis,'type="date"')}</label><label class="full">Wer kommt mit?${inp('r-mit',r.mit)}</label><label class="full">Kurz beschrieben<textarea id="r-kurz">${esc(r.kurz)}</textarea></label>
@@ -213,20 +275,20 @@ function tripForm(id,v0){const r=id?R.find(x=>x.id===id):{status:'idee',radius:4
     const links=ln('r-links').map(s=>{const i=s.lastIndexOf('|');return i<0?{t:'Link',u:s}:{t:s.slice(0,i).trim(),u:s.slice(i+1).trim()}});if(links.some(l=>!safe(l.u))){toast('Links müssen mit https:// beginnen.');return null}
     const geb=ln('r-geb').map(s=>{const m=s.match(/^(?:(\d{4}-\d\d-\d\d)(?:\s+(\d\d:\d\d))?)?\s*\|\s*([^|]+?)\s*(?:\|\s*(.*))?$/);return m&&{datum:m[1]||'',zeit:m[2]||'',t:m[3],info:m[4]||''}});if(geb.includes(null)){toast('Eine Zeile unter „Gebucht“ passt nicht zum Muster: Datum | Titel | Hinweis.');return null}
     return{gebucht:geb,titel:v['r-titel'].trim(),land:v['r-land'].trim(),status:v['r-status'],von:v['r-von'],bis:v['r-bis'],mit:v['r-mit'].trim(),kurz:v['r-kurz'].trim(),aufgaben:auf,chat:v['r-chat'].trim(),fremd:v['r-fremd'],links,punkte:pos.map(p=>({lat:p[0],lng:p[1]})),radius:+v['r-rad']||40}},v0)}
-$('add').onclick=()=>view==='reisen'?tripForm():placeForm();
+$('add').onclick=()=>quickForm();
 
 /* ---------- Sichern ---------- */
 const xml=s=>esc(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
 async function save(name,data){const f=new File([data],name,{type:name.endsWith('json')?'application/json':'application/vnd.google-earth.kml+xml'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);toast('Datei erstellt')}
-$('xjson').onclick=()=>save('reise-zentrale.json',JSON.stringify({reisen:R,orte:O},null,1));
+$('xjson').onclick=()=>save('reise-zentrale.json',JSON.stringify(store.raw(),null,1));
 $('xkml').onclick=()=>save('reise-tipps.kml','<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Reise-Tipps</name>'+O.filter(has).map(p=>`<Placemark><name>${xml(p.name)}</name><description>${xml([p.art,p.ort,p.notiz,p.info].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.lng},${p.lat}</coordinates></Point></Placemark>`).join('')+'</Document></kml>');
 
 /* ---------- Einrichtung und Abgleich ---------- */
 const KEY_URL='https://github.com/settings/personal-access-tokens/new?name=Reise-App+iPhone&description=Zugriff+der+Reise-App+auf+reise-daten&target_name=Aod-fi&expires_in=365&contents=write';
 const keyForm='<form><label class="full">Zugangsschlüssel<small>Beginnt mit github_pat_ und bleibt nur auf diesem Gerät.</small><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><label class="full">Gültig bis<small>Damit die App dich rechtzeitig erinnert.</small><input id="kbis" type="date" required></label><p class="full late" id="kerr" role="alert" hidden></p><div class="full"><button class="main" id="kok">Verbinden</button></div></form>';
-const inYear=()=>{const d=new Date();d.setFullYear(d.getFullYear()+1);d.setDate(d.getDate()-1);return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const inYear=()=>{const d=new Date();d.setFullYear(d.getFullYear()+1);d.setDate(d.getDate()-1);return iso(d)};
 const installed=navigator.standalone||matchMedia('(display-mode:standalone)').matches;
 function wireKey(root,done){$('kbis').value=inYear();root.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const b=$('kok');b.disabled=true;b.textContent='Wird geprüft …';$('kerr').hidden=true;
   try{await store.connect($('key').value,$('kbis').value);toast('Verbunden');done()}catch(x){$('kerr').textContent=x.message;$('kerr').hidden=false;b.disabled=false;b.textContent='Verbinden'}})}
@@ -234,7 +296,7 @@ function setup(){const need=!store.status().token&&!loaded.r;document.body.class
   if($('setup').innerHTML)return;
   $('setup').innerHTML=`<h2>Einmal verbinden</h2>${installed?'':'<p class="note" style="margin-top:12px">Du bist gerade im Browser. Sicherer ist die App vom Home-Bildschirm oder am Mac aus dem Dock, denn sie hat ihren eigenen Speicher. Dort den Schlüssel eintragen, nicht hier.</p>'}<ol><li><a href="${KEY_URL}" target="_blank" rel="noopener">Schlüssel bei GitHub anlegen</a></li><li>Bei „Expiration“ „Custom“ und ein Datum in etwa einem Jahr wählen</li><li>Bei „Repository access“ „Only select repositories“ und dann <b>reise-daten</b> wählen</li><li>Unten auf „Generate token“ tippen, kopieren und hier einfügen</li></ol>${keyForm}`;wireKey($('setup'),()=>{})}
 $('set').onclick=()=>{const s=store.status();
-  open('Einstellungen',`<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?'Alles abgeglichen.':'Noch nicht verbunden.'))}</p><p class="soft">${s.lastSync?'Zuletzt '+esc(new Date(s.lastSync).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${s.open===1?'1 Änderung wartet':s.open+' Änderungen warten'} auf Verbindung.`:''}</p>
+  open('Einstellungen',`<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?'Alles abgeglichen.':'Noch nicht verbunden.'))}</p><p class="soft">${s.lastSync?'Zuletzt '+esc(new Date(s.lastSync).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${s.open===1?'1 Änderung wartet':s.open+' Änderungen warten'} auf Verbindung.`:''}${gesichert?`<br>Zweite Sicherung außerhalb von GitHub: Stand ${esc(fmt(gesichert))}`:''}</p>
   ${s.token?`<form id="uf"><label>Schlüssel gültig bis<input id="ubis" type="date" value="${esc(s.until)}"></label></form><div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details id="dk"><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
   if(!s.token)return;
   $('now').onclick=async()=>{$('now').disabled=true;await store.sync();const n=store.status();if($('now'))$('set').onclick();toast(n.state==='ok'?'Abgeglichen':n.message)};
@@ -248,7 +310,7 @@ function refresh(){const d=store.snapshot(),s=store.status(),k=JSON.stringify(d)
   const left=s.token&&s.until?until(s.until):null,soon=left!==null&&left<=21;
   $('set').classList.toggle('warn',s.state==='error'||soon||s.open>0&&s.state!=='busy');
   $('note').hidden=!soon;if(soon)$('note').textContent=left<0?'Der Zugangsschlüssel ist abgelaufen. Bitte unter Einstellungen erneuern.':`Der Zugangsschlüssel läuft in ${left===1?'1 Tag':left+' Tagen'} ab. Bitte unter Einstellungen erneuern.`;
-  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;loaded={r:d.ready,o:d.ready};render()}
+  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;gesichert=d.gesichert;loaded={r:d.ready,o:d.ready};render()}
   if(!d.ready)$('sub').textContent=s.message||(s.token?'Wird geladen …':'Alle Reisen und Tipps an einem Ort.');
   setup()}
 store.onChange(refresh);

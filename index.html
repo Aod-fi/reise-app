@@ -29,15 +29,19 @@
   <p id="note" class="note" style="margin-bottom:24px" role="status" hidden></p>
   <section id="setup" class="setup" hidden></section>
   <section id="v-reisen">
-    <div class="cols"><div><h2>Aktuelle und kommende Reisen</h2><div class="trips" id="next"></div>
-      <details class="sec"><summary id="pastn">Vergangene Reisen</summary><div class="trips" id="past"></div></details></div>
-      <div class="todos"><h2>Als Nächstes zu tun</h2><ul class="todo" id="todo"></ul>
+    <h2 id="heute">Heute</h2>
+    <div class="cols now"><div><h3>Nächste Termine</h3><ul class="book" id="dates"></ul></div>
+      <div><h3>Zu erledigen</h3><ul class="todo" id="todo"></ul>
       <details id="latert"><summary id="latern"></summary><ul class="todo" id="later"></ul></details></div></div>
+    <div class="row"><button data-near="1">Tipps in meiner Nähe</button></div>
+    <h2 class="sec">Aktuelle und kommende Reisen</h2><div class="trips" id="next"></div>
+    <details class="sec"><summary id="pastn">Vergangene Reisen</summary><div class="trips" id="past"></div></details>
     <div class="sec" id="save" hidden><h2>Daten sichern</h2><p class="soft">Alle Reisen und Tipps als Datei, zum Beispiel für Google My Maps.</p><div class="row"><button id="xjson">Alles als JSON</button><button id="xkml">Tipps als KML</button></div></div>
   </section>
   <section id="v-reise" hidden></section>
   <section id="v-fundgrube" hidden>
     <h2 id="fcount">Fundgrube</h2>
+    <div class="row"><button id="near" aria-pressed="false">In meiner Nähe</button></div><p class="soft" id="nearn" role="status" hidden></p>
     <div class="filters"><input id="f-q" type="search" placeholder="Suchen: Name, Ort, Notiz" aria-label="Suchen"><select id="f-land" aria-label="Land"></select><select id="f-ort" aria-label="Ort"></select><select id="f-art" aria-label="Art"></select><select id="f-st" aria-label="Status"></select></div>
     <div class="places" id="places"></div><div class="row"><button id="more" hidden>Mehr zeigen</button></div>
   </section>
