@@ -18,33 +18,26 @@
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header class="sea">
-  <div class="w top"><h1 id="big">Reise-Zentrale</h1><div><p id="sub">Reisen und Tipps werden geladen …</p><div class="row" id="hero"></div></div></div>
-  <div class="mapbox"><canvas id="map" role="img" aria-label="Weltkarte mit Reisen oder Tipps. Alle Einträge stehen auch in der Liste darunter."></canvas>
-    <p id="hint" hidden></p>
-    <div class="zoom"><button id="zin" aria-label="Karte vergrößern">+</button><button id="zout" aria-label="Karte verkleinern">−</button><button id="zall">Alles</button></div></div>
-</header>
-<nav aria-label="Bereiche"><div class="w"><a href="#reisen" id="n-reisen">Reisen</a><a href="#fundgrube" id="n-fundgrube">Fundgrube</a><button id="set" aria-label="Einstellungen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button class="main" id="add">Neu</button></div></nav>
+<header class="bar"><div class="w"><a id="back" href="#reisen" aria-label="Zurück zu allen Reisen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="tt"><h1 id="big">Reise-Zentrale</h1><p id="sub">Reisen und Tipps werden geladen …</p></div>
+  <button id="set" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button><button id="add">Neu</button></div></header>
+<nav id="tabs" aria-label="Bereiche"><a href="#heute" id="n-heute"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>Heute</a><a href="#reisen" id="n-reisen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V5h6v3M3 13h18"/></svg>Reisen</a><a href="#fundgrube" id="n-fundgrube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/></svg>Tipps</a></nav>
 <main class="w">
-  <p id="note" class="note" style="margin-bottom:24px" role="status" hidden></p>
+  <p id="note" class="note" style="margin-bottom:16px" role="status" hidden></p>
   <section id="setup" class="setup" hidden></section>
-  <section id="v-reisen">
-    <h2 id="heute">Heute</h2>
-    <div class="cols now"><div><h3>Nächste Termine</h3><ul class="book" id="dates"></ul></div>
-      <div><h3>Zu erledigen</h3><ul class="todo" id="todo"></ul>
-      <details id="latert"><summary id="latern"></summary><ul class="todo" id="later"></ul></details></div></div>
+  <section id="v-heute"><div id="trip"></div>
+    <div class="cols"><div><h2>Nächste Termine</h2><ul class="dates" id="dates"></ul></div>
+    <div><h2>Zu erledigen</h2><ul class="todo" id="todo"></ul><details id="latert"><summary id="latern"></summary><ul class="todo" id="later"></ul></details></div></div>
     <div class="row"><button data-near="1">Tipps in meiner Nähe</button></div>
-    <h2 class="sec">Aktuelle und kommende Reisen</h2><div class="trips" id="next"></div>
-    <details class="sec"><summary id="pastn">Vergangene Reisen</summary><div class="trips" id="past"></div></details>
-    <div class="sec" id="save" hidden><h2>Daten sichern</h2><p class="soft">Alle Reisen und Tipps als Datei, zum Beispiel für Google My Maps.</p><div class="row"><button id="xjson">Alles als JSON</button><button id="xkml">Tipps als KML</button></div></div>
   </section>
+  <div id="segs" class="segs" role="group" aria-label="Teile dieser Reise" hidden></div>
+  <input id="f-q" type="search" placeholder="Suchen: Name, Ort, Notiz" aria-label="Suchen" hidden>
+  <div id="tools" hidden><div class="seg" role="group" aria-label="Ansicht"><button id="m-list" aria-pressed="true">Liste</button><button id="m-map" aria-pressed="false">Karte</button></div><button id="near" aria-pressed="false">In der Nähe</button><button id="filt" aria-expanded="false" aria-controls="filters">Filter</button></div>
+  <div class="filters" id="filters" hidden><select id="f-land" aria-label="Land"></select><select id="f-ort" aria-label="Ort"></select><select id="f-art" aria-label="Art"></select><select id="f-st" aria-label="Status"></select></div>
+  <div class="mapbox" hidden><canvas id="map" role="img" aria-label="Karte. Alle Einträge stehen auch in der Liste."></canvas><p id="hint" hidden></p>
+    <div class="zoom"><button id="zin" aria-label="Karte vergrößern">+</button><button id="zout" aria-label="Karte verkleinern">−</button><button id="zall">Alles</button></div></div>
+  <section id="v-reisen" hidden><div class="list" id="next"></div><details><summary id="pastn">Vergangene Reisen</summary><div class="list" id="past"></div></details></section>
   <section id="v-reise" hidden></section>
-  <section id="v-fundgrube" hidden>
-    <h2 id="fcount">Fundgrube</h2>
-    <div class="row"><button id="near" aria-pressed="false">In meiner Nähe</button></div><p class="soft" id="nearn" role="status" hidden></p>
-    <div class="filters"><input id="f-q" type="search" placeholder="Suchen: Name, Ort, Notiz" aria-label="Suchen"><select id="f-land" aria-label="Land"></select><select id="f-ort" aria-label="Ort"></select><select id="f-art" aria-label="Art"></select><select id="f-st" aria-label="Status"></select></div>
-    <div class="places" id="places"></div><div class="row"><button id="more" hidden>Mehr zeigen</button></div>
-  </section>
+  <section id="v-fundgrube" hidden><p class="soft" id="nearn" role="status" hidden></p><p class="soft" id="fcount"></p><div class="list two" id="places"></div><div class="row"><button id="more" hidden>Mehr zeigen</button></div></section>
 </main>
 <dialog id="dlg" aria-labelledby="dt"><div class="head"><h2 id="dt"></h2><button id="dx" type="button">Schließen</button></div><div id="db"></div></dialog>
 <div id="toast" role="status" hidden></div>
