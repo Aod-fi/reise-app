@@ -22,6 +22,19 @@ const empty = (v) => v === undefined || v === null || v === '' || v === false ||
 const canon = (x) => JSON.stringify(x, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([m], [n]) => (m < n ? -1 : 1))) : v));
 const same = (a, b) => (empty(a) && empty(b)) || canon(a) === canon(b);
 
+// Listen zeilenweise zusammenführen: Hat inzwischen jemand anderes dieselbe Liste geändert, gilt von hier nur,
+// was im Formular wirklich ergänzt, geändert oder entfernt wurde.
+const LINE = { aufgaben: (x) => x.t, gebucht: (x) => [x.datum, x.zeit, x.t].join('|'), links: (x) => x.u };
+function merge(field, now, was, next) {
+  now = rows(now);
+  if (same(now, was)) return next;
+  const key = LINE[field] || canon, map = (l) => new Map(l.map((x) => [key(x), x]));
+  const w = map(was), n = map(next), have = new Set(now.map(key));
+  return now.filter((x) => !w.has(key(x)) || n.has(key(x)))
+    .map((x) => { const k = key(x); return n.has(k) && !same(n.get(k), w.get(k)) ? n.get(k) : x; })
+    .concat(next.filter((x) => !have.has(key(x)) && !w.has(key(x))));
+}
+
 export function apply(data, op) {
   const [coll, id] = op.path.split('/');
   const c = (data[coll] ??= {});
@@ -38,7 +51,10 @@ export function apply(data, op) {
     if (c[id]) for (const t of op.items) if (!(c[id].packliste = rows(c[id].packliste)).some((x) => x.t === t)) c[id].packliste.push({ t, done: false });
   } else if (op.kind === 'unpack') {
     if (c[id]) c[id].packliste = rows(c[id].packliste).filter((x) => x.t !== op.t);
-  } else if (c[id]) Object.assign(c[id], op.data); // inzwischen gelöschte Einträge nicht wiederbeleben
+  } else if (c[id]) { // inzwischen gelöschte Einträge nicht wiederbeleben
+    const lists = Object.fromEntries(Object.entries(op.was || {}).map(([k, was]) => [k, merge(k, c[id][k], was, op.data[k])]));
+    Object.assign(c[id], op.data, lists);
+  }
   return data;
 }
 const current = () => ops.reduce(apply, clone(remote || {}));
@@ -71,7 +87,8 @@ export function removeUpload(id) { // Upload verwerfen, bevor er ausgelesen ist
 }
 export function update(path, data, before = {}) { // nur geänderte Felder merken
   const d = Object.fromEntries(Object.entries(data).filter(([k, v]) => !same(v, before[k])));
-  if (Object.keys(d).length) push({ kind: 'update', path, data: d });
+  const was = Object.fromEntries(Object.keys(d).filter((k) => Array.isArray(d[k])).map((k) => [k, before[k] || []]));
+  if (Object.keys(d).length) push({ kind: 'update', path, data: d, ...(Object.keys(was).length && { was }) });
 }
 
 /* ---------- GitHub ---------- */
