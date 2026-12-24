@@ -1,6 +1,8 @@
 // Daten der App: lokal auf dem Gerät, abgeglichen mit einer JSON-Datei in einem privaten GitHub-Repo.
 // Änderungen werden als Liste einzelner Schritte gemerkt und beim Abgleich auf den neuesten Stand
 // von GitHub angewendet. So gehen Einträge, die andere inzwischen gemacht haben, nicht verloren.
+import { tx } from './sprache.js';
+
 const REPO = 'Aod-fi/reise-daten', FILE = 'data/reisen.json', BRANCH = 'main';
 const REST = `https://api.github.com/repos/${REPO}/contents/`, API = REST + FILE;
 const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app', drop: 'reise.drop' };
@@ -80,20 +82,20 @@ async function call(url, init = {}, tok = token) {
   let r;
   try {
     r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000), ...init, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + tok, ...init.headers } });
-  } catch { throw Object.assign(new Error('Gerade keine Verbindung. Deine Änderungen bleiben auf dem Gerät.'), { net: true }); }
+  } catch { throw Object.assign(new Error(tx('Gerade keine Verbindung. Deine Änderungen bleiben auf dem Gerät.')), { net: true }); }
   if (r.ok) return r;
-  if (init.method === 'PUT' && (r.status === 409 || r.status === 422)) throw Object.assign(new Error('Gleichzeitige Änderung'), { conflict: true, status: r.status });
-  throw Object.assign(new Error(r.status === 401 ? 'Der Zugangsschlüssel ist ungültig oder abgelaufen.'
-    : r.status === 404 ? 'Kein Zugriff auf die Daten. Gilt der Schlüssel für reise-daten?'
-      : r.status === 403 ? 'Der Schlüssel darf das nicht. Er braucht „Contents: Read and write“.'
-        : 'GitHub antwortet gerade nicht richtig (Fehler ' + r.status + ').'), { status: r.status });
+  if (init.method === 'PUT' && (r.status === 409 || r.status === 422)) throw Object.assign(new Error(tx('Gleichzeitige Änderung')), { conflict: true, status: r.status });
+  throw Object.assign(new Error(r.status === 401 ? tx('Der Zugangsschlüssel ist ungültig oder abgelaufen.')
+    : r.status === 404 ? tx('Kein Zugriff auf die Daten. Gilt der Schlüssel für reise-daten?')
+      : r.status === 403 ? tx('Der Schlüssel darf das nicht. Er braucht „Contents: Read and write“.')
+        : tx('GitHub antwortet gerade nicht richtig (Fehler {n}).', { n: r.status })), { status: r.status });
 }
 async function load(tok) {
   const j = await (await call(API + '?ref=' + BRANCH, {}, tok)).json();
   // Über 1 MB liefert GitHub den Inhalt nur als Rohdaten
   const text = j.content ? dec(j.content) : await (await call(API + '?ref=' + BRANCH, { headers: { Accept: 'application/vnd.github.raw+json' } }, tok)).text();
   const data = JSON.parse(text);
-  if (!data || typeof data.reisen !== 'object' || typeof data.orte !== 'object' || !data.reisen || !data.orte) throw new Error('Die Datendatei ist beschädigt. Bitte sag Claude Bescheid.');
+  if (!data || typeof data.reisen !== 'object' || typeof data.orte !== 'object' || !data.reisen || !data.orte) throw new Error(tx('Die Datendatei ist beschädigt. Bitte sag Claude Bescheid.'));
   return { data, sha: j.sha };
 }
 
@@ -109,7 +111,7 @@ export function sync() {
 let session = 0; // steigt beim Entfernen, damit ein laufender Abgleich danach nichts mehr speichert
 async function once() {
   const mine = session;
-  state = 'busy'; message = 'Wird abgeglichen …'; emit();
+  state = 'busy'; message = tx('Wird abgeglichen …'); emit();
   try {
     for (let i = 0; ; i++) {
       const { data, sha } = await load();
@@ -210,7 +212,7 @@ export async function image(path) { // gespeicherten Screenshot laden
 export async function connect(t, until = '') {
   t = t.trim();
   // Klassische Schlüssel (ghp_) öffnen alle Repos auf einmal, deshalb nicht annehmen
-  if (!t.startsWith('github_pat_')) throw new Error('Das ist nicht der richtige Schlüssel. Er muss mit github_pat_ beginnen.');
+  if (!t.startsWith('github_pat_')) throw new Error(tx('Das ist nicht der richtige Schlüssel. Er muss mit github_pat_ beginnen.'));
   const { data } = await load(t);
   token = t; remote = data;
   put(K.token, token); put(K.data, remote); setUntil(until);
@@ -237,7 +239,7 @@ const rows = (x) => (Array.isArray(x) ? x : []).filter((y) => y && typeof y === 
 const num = (x) => (Number.isFinite(x) ? x : null);
 const STATUS = ['idee', 'planung', 'gebucht', 'vorbei'];
 const trip = (id, d) => ({
-  id, titel: txt(d.titel) || 'Ohne Titel', land: txt(d.land), von: date(d.von), bis: date(d.bis), status: STATUS.includes(d.status) ? d.status : 'idee',
+  id, titel: txt(d.titel) || tx('Ohne Titel'), land: txt(d.land), von: date(d.von), bis: date(d.bis), status: STATUS.includes(d.status) ? d.status : 'idee',
   mit: txt(d.mit), kurz: txt(d.kurz), chat: txt(d.chat), fremd: d.fremd === true, radius: num(d.radius) || 40,
   aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis) })),
   packliste: rows(d.packliste).map((t) => ({ t: txt(t.t), done: t.done === true })),
@@ -250,9 +252,11 @@ const pics = (x, dir) => (Array.isArray(x) ? x : []).filter((b) => typeof b === 
 const upload = (id, d) => ({ id, name: txt(d.name), notiz: txt(d.notiz), erfasst: date(d.erfasst), bilder: pics(d.bilder, 'eingang') });
 const spot = (id, d) => ({
   id, ...Object.fromEntries(['art', 'ort', 'land', 'info', 'notiz', 'quelle', 'quelleUrl', 'maps', 'reise', 'status'].map((k) => [k, txt(d[k])])),
-  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, pruefen: d.pruefen === true, bilder: pics(d.bilder, 'bilder'), lat: num(d.lat), lng: num(d.lng),
+  name: txt(d.name) || tx('Ohne Namen'), erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, pruefen: d.pruefen === true, bilder: pics(d.bilder, 'bilder'), lat: num(d.lat), lng: num(d.lng),
 });
 const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => f(id, d));
+// Tipps aus einem geteilten Link sind fremde Daten und laufen durch dieselbe Prüfung
+export const guestSpots = (a) => rows(a).map((d, i) => spot('gast-' + i, d));
 export function snapshot() {
   const d = current();
   return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: list(d.eingang, upload), chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };

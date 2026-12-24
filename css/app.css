@@ -21,10 +21,10 @@ textarea{min-height:88px;resize:vertical}
 body{padding-bottom:var(--tab)}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
 .bar{background:var(--sea);color:#fff;position:sticky;top:0;z-index:5;padding-top:env(safe-area-inset-top)}
-.bar .w{display:flex;align-items:center;gap:6px;min-height:60px;padding-block:6px}
+.bar .w{display:flex;align-items:center;gap:2px;min-height:60px;padding-block:6px}
 .bar .tt{flex:1}.bar h1{font-size:23px;line-height:1.15;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar p{font-size:14px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar button,#back{background:none;border-color:transparent;color:#fff;min-width:44px;padding:8px 10px}
+.bar button,#back{flex:none;background:none;border-color:transparent;color:#fff;min-width:44px;padding:8px 10px}
 .bar #add{background:#fff;color:#10232b;padding:8px 16px}#back{display:grid;place-items:center;height:44px;margin-left:-12px}
 #tabs{position:fixed;inset:auto 0 0;z-index:5;display:flex;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #tabs a{flex:1;display:grid;justify-items:center;align-content:center;gap:2px;height:57px;color:var(--soft);text-decoration:none;font-size:13px;font-weight:600}
@@ -99,4 +99,9 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 #set{position:relative}
 #set.warn::after{content:"";position:absolute;right:5px;top:5px;width:9px;height:9px;border-radius:50%;background:#ff7468}
 .setup{max-width:640px}.setup ol{padding-left:22px}.setup li{margin-top:8px}
-body.new :is(main>:not(#setup,#note),#tabs,#add,#set){display:none}
+body.new :is(main>:not(#setup,#note),#tabs,#add){display:none}
+/* Geteilter Link */
+body.guest :is(#tabs,#add,#f-st){display:none}body.guest{--tab:0px}
+.tline{display:flex;justify-content:space-between;gap:12px;min-height:28px}.tline .lnk{margin-left:auto;font-size:15px;font-weight:600}
+.tline:not(:has(>:not([hidden]))){display:none}
+.info{border-top:1px solid var(--line);margin:0}.info:first-child{margin-top:12px}.info p,.info ul{margin:0 0 10px}.info ul{padding-left:20px}.info li{margin-bottom:5px}
