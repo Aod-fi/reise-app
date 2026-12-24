@@ -4,10 +4,10 @@ if(top!==self){document.body.replaceChildren();throw new Error('eingebettet')}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safe=u=>/^https:\/\//.test(u||'')?u:'';
-const ARTEN=['Restaurant','Café','Bar','Hotel','Strand','Natur','Aktivität','Sehenswert','Aussicht','Einkaufen','Sonstiges'];
+const ARTEN=['Restaurant','Café','Bar','Hotel','Strand','Natur','Aktivität','Sehenswert','Aussicht','Einkaufen','Route','Reiseinfo','Sonstiges'];
 const STATI=['gemerkt','war da','eher nicht'];
 const RST=[['idee','Idee'],['planung','In Planung'],['gebucht','Gebucht'],['vorbei','Vorbei']];
-let R=[],O=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',gesichert='';
+let R=[],O=[],eingang=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',gesichert='';
 /* Eigener Standort: nur im Arbeitsspeicher, wird nie gespeichert oder verschickt */
 let me=null,near=false,filtOpen=false;
 
@@ -148,18 +148,21 @@ function head(){if(!loaded.r)return;const r=view==='reise'&&R.find(x=>x.id===cur
   const [t,s]=r?[r.titel,span(r)]:view==='heute'?['Heute',today().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})]:view==='fundgrube'?['Tipps',O.length+' gespeichert']:view==='reisen'?['Reisen',n===1?'1 geplant':n+' geplant']:['Reise','Nicht gefunden'];
   $('big').textContent=t;$('sub').textContent=s}
 function filtered(){const q=$('f-q').value.trim().toLowerCase(),l=$('f-land').value,o=$('f-ort').value,a=$('f-art').value,s=$('f-st').value;
-  return O.filter(p=>(!l||p.land===l)&&(!o||p.ort===o)&&(!a||p.art===a)&&(!s||(s==='fav'?p.fav:p.status===s))&&(!q||[p.name,p.ort,p.land,p.art,p.info,p.notiz,p.quelle].join(' ').toLowerCase().includes(q)))
+  return O.filter(p=>(!l||p.land===l)&&(!o||p.ort===o)&&(!a||p.art===a)&&(!s||(s==='fav'?p.fav:s==='neu'?p.pruefen:p.status===s))&&(!q||[p.name,p.ort,p.land,p.art,p.info,p.notiz,p.quelle].join(' ').toLowerCase().includes(q)))
    .sort((x,y)=>(near&&me?(dist(x)-dist(y)||0):0)||(y.erfasst||'').localeCompare(x.erfasst||'')||(y.fav?1:0)-(x.fav?1:0)||(x.name||'').localeCompare(y.name||'','de'))}
 function opts(id,all,vals){const e=$(id),v=e.value,h=`<option value="">${all}</option>`+vals.map(x=>Array.isArray(x)?`<option value="${esc(x[0])}">${esc(x[1])}</option>`:`<option>${esc(x)}</option>`).join('');if(e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h;e.value=v;if(e.selectedIndex<0)e.value=''}}
-function card(p){return `<article class="line"><div class="m"><h3><button data-place="${esc(p.id)}">${p.fav?'<span class="fav" title="Favorit">★</span> ':''}${esc(p.name)}</button></h3><p>${near&&me&&has(p)?`<b>${esc(far(dist(p)))}</b>, `:''}${esc([p.art,p.ort||p.land,p.status!=='gemerkt'?p.status:'',p.ergaenzen?'Claude ergänzt noch':''].filter(Boolean).join(', '))}</p></div><a class="btn x" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener" aria-label="${esc(p.name)} in Google Maps öffnen">${pin}</a></article>`}
+function card(p){return `<article class="line"><div class="m"><h3><button data-place="${esc(p.id)}">${p.fav?'<span class="fav" title="Favorit">★</span> ':''}${esc(p.name)}</button></h3><p>${near&&me&&has(p)?`<b>${esc(far(dist(p)))}</b>, `:''}${esc([p.art,p.ort||p.land,p.status!=='gemerkt'?p.status:'',p.ergaenzen?'Claude ergänzt noch':''].filter(Boolean).join(', '))}</p>${p.pruefen&&p.info?`<p class="txt">${esc(p.info)}</p>`:''}</div>${ortlos(p)?'':`<a class="btn x" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener" aria-label="${esc(p.name)} in Google Maps öffnen">${pin}</a>`}</article>`}
 function renderPlaces(){
   const u=(f,l=O)=>[...new Set(l.map(p=>p[f]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
-  opts('f-land','Alle Länder',u('land'));const l=$('f-land').value;opts('f-ort','Alle Orte',u('ort',l?O.filter(p=>p.land===l):O));opts('f-art','Alle Arten',u('art'));opts('f-st','Jeder Status',[['fav','Favoriten'],...STATI]);
+  opts('f-land','Alle Länder',u('land'));const l=$('f-land').value;opts('f-ort','Alle Orte',u('ort',l?O.filter(p=>p.land===l):O));opts('f-art','Alle Arten',u('art'));opts('f-st','Jeder Status',[['neu','Neu ausgelesen'],['fav','Favoriten'],...STATI]);
   const f=filtered();$('fcount').textContent=f.length===O.length?'':`${f.length} von ${O.length} Tipps`;$('fcount').hidden=f.length===O.length;
+  const w=eingang.length+store.status().shots;$('wartet').hidden=!w;$('wartet').innerHTML=(w===1?'1 Upload mit Screenshots wartet auf die Auswertung durch Claude.':`${w} Uploads mit Screenshots warten auf die Auswertung durch Claude.`)+(eingang.length?' <button class="lnk" id="uploads">Ansehen</button>':'');
+  const nw=O.filter(p=>p.pruefen),isNew=$('f-st').value==='neu',msg=`${nw.length===1?'1 neuer Tipp':nw.length+' neue Tipps'} ausgelesen. <a href="#neu">${nw.length===1?'Ansehen':'Alle ansehen'}</a>`;
+  $('h-neu').hidden=!nw.length;$('t-neu').hidden=!nw.length||isNew;$('h-neu').innerHTML=$('t-neu').innerHTML=msg;$('neubar').hidden=!isNew||!nw.length;$('seendel').hidden=!nw.some(p=>p.bilder.length);if(!$('seendel').dataset.sure)$('seendel').textContent='Gesehen, Screenshots löschen';
   const nf=['f-land','f-ort','f-art','f-st'].filter(i=>$(i).value).length;$('filt').textContent=nf?`Filter (${nf})`:'Filter';$('filt').setAttribute('aria-expanded',filtOpen);
   const on=near&&!!me,first=on?f.find(has):null;$('near').setAttribute('aria-pressed',near);$('nearn').hidden=!near;
   $('nearn').textContent=!me?'Standort wird gesucht …':first?`Der nächste Tipp ist ${far(dist(first))} entfernt. Dein Standort bleibt auf diesem Gerät.`:'Keiner dieser Tipps hat einen Kartenpunkt.';
-  $('places').innerHTML=loading('o')||f.slice(0,shown).map(card).join('')||'<p class="empty">Kein Tipp passt zu diesen Filtern.</p>';
+  $('places').innerHTML=loading('o')||f.slice(0,shown).map(card).join('')||(isNew?'<p class="empty">Alles angesehen. <a href="#fundgrube">Zu allen Tipps</a></p>':'<p class="empty">Kein Tipp passt zu diesen Filtern.</p>');
   $('more').hidden=f.length<=shown;return f}
 const when=g=>(g.datum||'9999')+(g.zeit||'99');
 /* Gebuchtes: nur was man unterwegs nachsieht, nie Buchungsnummern oder Türcodes */
@@ -206,7 +209,7 @@ function render(){
 }
 const pos={};history.scrollRestoration='manual';
 function route(){const h=location.hash.slice(1),o=view+cur;pos[o]=scrollY;
-  if(h.startsWith('reise-')){const m=h.slice(6).match(/^(.*?)(?:\/(aufgaben|packen|tipps))?$/);view='reise';cur=m[1];seg=m[2]||''}else{view=['reisen','fundgrube'].includes(h)?h:'heute';cur=seg=''}
+  if(h.startsWith('reise-')){const m=h.slice(6).match(/^(.*?)(?:\/(aufgaben|packen|tipps))?$/);view='reise';cur=m[1];seg=m[2]||''}else{view=h==='neu'?'fundgrube':['reisen','fundgrube'].includes(h)?h:'heute';cur=seg='';if(h==='neu'){opts('f-st','Jeder Status',[['neu','Neu ausgelesen'],['fav','Favoriten'],...STATI]);for(const i of['f-q','f-land','f-ort','f-art'])$(i).value='';$('f-st').value='neu';near=false}else if($('f-st').value==='neu')$('f-st').value=''}
   if(o!==view+cur){mapOn=false;$('v-reise').innerHTML=''}
   render();if(o!==view+cur)scrollTo(0,view==='reise'?0:pos[view]||0)}
 $('m-list').onclick=()=>{mapOn=false;render()};$('m-map').onclick=()=>{mapOn=true;render();scrollTo(0,0)};
@@ -229,7 +232,8 @@ let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearT
 async function write(fn,ok){try{await fn();toast(ok);return true}catch(e){toast('Nicht gespeichert. Der Speicher auf dem Gerät ist voll oder gesperrt.');render();return false}}
 document.addEventListener('change',e=>{const d=e.target.dataset;if(d.pack!==undefined){const r=R.find(x=>x.id===cur),p=r?.packliste[+d.pack];if(p)write(()=>store.setPacked(r.id,p.t,e.target.checked),e.target.checked?'Eingepackt':'Wieder offen');return}if(d.task===undefined)return;const r=R.find(x=>x.id===d.task);if(!r)return;
   write(()=>store.setTask(r.id,r.aufgaben[+d.i].t,e.target.checked),e.target.checked?'Erledigt':'Wieder offen')});
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.place)placeDlg(d.place);
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(b.id==='uploads')uploadsDlg();else if(d.place)placeDlg(d.place);
+  else if(d.drop!==undefined){picked.splice(+d.drop,1);showPicked()}
   else if(d.seg!==undefined){history.replaceState(null,'','#reise-'+cur+(d.seg?'/'+d.seg:''));seg=d.seg;mapOn=false;render();scrollTo(0,0)}
   else if(d.pages){const r=R.find(x=>x.id===d.pages);if(r)open('Seiten zu '+r.titel,`<div class="row">${linkBtns(pageList(r))}</div>`)}
   else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip);
@@ -242,7 +246,18 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 function open(t,h){$('dt').textContent=t;$('db').innerHTML=h;if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0}
 $('dx').onclick=()=>$('dlg').close();
 function placeDlg(id){const p=O.find(x=>x.id===id);if(!p)return;const src=safe(p.quelleUrl),r=R.find(x=>x.id===p.reise);
-  open(p.name,`<p class="soft">${esc([p.art,p.ort,p.land,p.status].filter(Boolean).join(', '))}</p>${p.notiz?`<p class="note" style="margin-top:10px">${esc(p.notiz)}</p>`:''}<p style="margin-top:10px">${esc(p.info)}</p><p class="soft" style="margin-top:10px">${p.quelle?'Quelle: '+(src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle))+'<br>':''}${r?'Reise: '+esc(r.titel)+'<br>':''}Erfasst am ${esc(fmt(p.erfasst)||'unbekannt')}</p><div class="row"><a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a><button data-edit-place="${esc(id)}">Bearbeiten</button></div>`)}
+  open(p.name,`<p class="soft">${esc([p.art,p.ort,p.land,p.status].filter(Boolean).join(', '))}</p>${p.notiz?`<p class="note" style="margin-top:10px">${esc(p.notiz)}</p>`:''}<p style="margin-top:10px;white-space:pre-line">${esc(p.info)}</p><p class="soft" style="margin-top:10px">${p.quelle?'Quelle: '+(src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle))+'<br>':''}${r?'Reise: '+esc(r.titel)+'<br>':''}Erfasst am ${esc(fmt(p.erfasst)||'unbekannt')}</p><div class="row">${ortlos(p)?'':`<a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a>`}${p.bilder.length?`<button id="orig">${p.bilder.length===1?'Screenshot':'Screenshots'} ansehen</button><button id="origdel">${p.bilder.length===1?'Screenshot':'Screenshots'} löschen</button>`:''}${p.pruefen?'<button class="ink" id="passt">Gesehen</button>':''}<button data-edit-place="${esc(id)}">Bearbeiten</button></div>`);
+  if($('passt'))$('passt').onclick=async()=>{if(await write(()=>store.setSeen([id]),'Als gesehen markiert'))$('dlg').close()};
+  if($('origdel'))$('origdel').onclick=()=>sure($('origdel'),async()=>{const n=O.filter(x=>x.id!==id&&x.bilder.some(b=>p.bilder.includes(b))).length;if(await write(()=>store.dropImages(p.bilder),n?`Gelöscht, auch bei ${n===1?'einem weiteren Tipp':n+' weiteren Tipps'}`:'Gelöscht'))$('dlg').close()});
+  if($('orig'))$('orig').onclick=async()=>{const b=$('orig');b.disabled=true;b.textContent='Wird geladen …';try{for(const x of p.bilder){const i=new Image();i.className='shot';i.alt='Screenshot zu '+p.name;i.src=await store.image(x);if(!b.isConnected)return;$('db').append(i)}b.remove()}catch(e){b.disabled=false;b.textContent='Noch einmal versuchen';toast(e.net?'Zum Ansehen brauchst du Internet.':'Das Bild konnte nicht geladen werden.')}}}
+/* Löschen erst beim zweiten Tippen */
+function sure(b,fn){if(b.dataset.sure){delete b.dataset.sure;fn()}else{b.dataset.sure=1;b.textContent='Wirklich löschen?'}}
+$('seen').onclick=()=>write(()=>store.setSeen(O.filter(p=>p.pruefen).map(p=>p.id)),'Alles als gesehen markiert');
+$('seendel').onclick=()=>sure($('seendel'),()=>{const l=O.filter(p=>p.pruefen);write(()=>{store.dropImages([...new Set(l.flatMap(p=>p.bilder))]);store.setSeen(l.map(p=>p.id))},'Gesehen, Screenshots gelöscht')});
+function uploadsDlg(){open('Screenshots in der Warteschlange',eingang.map((u,i)=>`<div class="line"><div class="m"><h3>${u.bilder.length===1?'1 Bild':u.bilder.length+' Bilder'}${u.name?': '+esc(u.name):''}</h3><p>${esc([fmt(u.erfasst),u.notiz].filter(Boolean).join(', '))}</p></div><button class="x" data-up="${i}">Löschen</button></div>`).join('')||'<p class="empty">Nichts mehr in der Warteschlange.</p>');
+  $('db').querySelectorAll('[data-up]').forEach(b=>{const u=eingang[+b.dataset.up];b.onclick=()=>sure(b,async()=>{if(await write(()=>store.removeUpload(u.id),'Upload gelöscht'))uploadsDlg()})})}
+/* Allgemeine Reiseinfos ohne Ort haben kein Ziel in Google Maps */
+const ortlos=p=>p.art==='Reiseinfo'&&!has(p)&&!p.maps;
 function listDlg(it){open(it.length+' Einträge an dieser Stelle','<div class="row">'+it.map((i,n)=>`<button data-n="${n}">${esc(i.name)}</button>`).join('')+'</div>');$('db').querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{$('dlg').close();it[b.dataset.n].open()})}
 const sl=(id,vals,v)=>`<select id="${id}">${vals.map(x=>{const[a,b]=Array.isArray(x)?x:[x,x];return `<option value="${esc(a)}" ${a===v?'selected':''}>${esc(b)}</option>`}).join('')}</select>`;
 const inp=(id,v,x='')=>`<input id="${id}" value="${esc(v)}" ${x}>`;
@@ -254,16 +269,33 @@ function wire(kind,id,coll,build,v0){
   const f=$('db').querySelector('form');f.addEventListener('submit',async e=>{e.preventDefault();const d=build();if(!d)return;$('ok').disabled=true;
     const good=await write(()=>id?store.update(coll+'/'+id,d,was):store.add(coll,d),'Gespeichert');if(good)$('dlg').close();else if($('ok'))$('ok').disabled=false});
   if($('del'))$('del').onclick=async()=>{if($('del').dataset.sure){if(await write(()=>store.remove(coll+'/'+id),'Gelöscht'))$('dlg').close()}else{$('del').dataset.sure=1;$('del').textContent='Wirklich löschen?'}}}
-/* Schneller Tipp: Den Rest ergänzt Claude beim täglichen Lauf (Feld "ergaenzen") */
-function quickForm(){const reise=view==='reise'?cur:'';
-  open('Neuer Tipp',`<form><label class="full">Name${inp('p-name','','required maxlength="140" autocomplete="off"')}</label>
+/* Schneller Tipp oder Screenshots: Claude ergänzt den Rest beim täglichen Lauf (Feld "ergaenzen" oder Sammlung "eingang") */
+let picked=[];
+async function shrink(file){ // auf höchstens 1200 × 2600 Punkte verkleinern, Standortdaten im Foto fallen dabei weg
+  const u=URL.createObjectURL(file),i=new Image();
+  try{i.src=u;await i.decode();const k=Math.min(1,1200/i.naturalWidth,2600/i.naturalHeight),c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);const d=c.toDataURL('image/jpeg',.82);c.width=c.height=0;return d}
+  finally{URL.revokeObjectURL(u)}}
+async function pick(files){let bad=0;for(const f of files){if(picked.length>=10){toast('Höchstens zehn Bilder auf einmal.');break}try{picked.push(await shrink(f))}catch{bad++}}
+  if(bad)toast(bad===1?'Ein Bild konnte nicht gelesen werden.':bad+' Bilder konnten nicht gelesen werden.');showPicked()}
+function showPicked(){if(!$('shots'))return;$('shots').innerHTML=picked.map((d,i)=>`<button type="button" data-drop="${i}" aria-label="Bild ${i+1} entfernen"><img src="${esc(d)}" alt=""></button>`).join('');
+  $('p-name').required=!picked.length;$('namel').textContent=picked.length?'Name (kann leer bleiben)':'Name';$('ptext').textContent=picked.length?'Weitere Bilder auswählen':'Screenshots auswählen';
+  $('phint').textContent=picked.length?'Claude liest die Bilder beim nächsten täglichen Lauf aus und legt daraus Tipps an.':'Art, Ort, Beschreibung und Kartenpunkt ergänzt Claude beim nächsten täglichen Lauf.'}
+document.addEventListener('paste',e=>{if(!$('shots')||!$('dlg').open)return;const f=[...e.clipboardData.files].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();pick(f)}});
+function quickForm(){const reise=view==='reise'?cur:'';picked=[];
+  open('Neuer Tipp',`<form><label class="full pick"><span id="ptext"></span><input type="file" id="p-files" accept="image/*" multiple></label><div class="full shots" id="shots"></div>
+  <label class="full"><span id="namel"></span>${inp('p-name','','maxlength="140" autocomplete="off"')}</label>
   <label class="full">Meine Notiz<small>Zum Beispiel Ort, wer es empfohlen hat oder was gut ist.</small><textarea id="p-notiz"></textarea></label>
   <label class="full">Link<small>Kann leer bleiben.</small>${inp('p-url','','type="url"')}</label>
-  <p class="full soft">Art, Ort, Beschreibung und Kartenpunkt ergänzt Claude beim nächsten täglichen Lauf.</p>${foot()}</form>
+  <p class="full soft" id="phint"></p>${foot()}</form>
   <div class="row"><button type="button" id="full">Alle Felder selbst ausfüllen</button><button type="button" id="sw">Reise anlegen</button></div>`);
+  showPicked();$('p-files').onchange=e=>{pick([...e.target.files]);e.target.value=''};
   $('sw').onclick=()=>tripForm();$('full').onclick=()=>placeForm('',vals());
-  wire('p','','orte',()=>{const v=vals(),name=v['p-name'].trim(),url=v['p-url'].trim();if(!name){toast('Bitte einen Namen eintragen.');return null}if(url&&!safe(url)){toast('Der Link muss mit https:// beginnen.');return null}
-    return{name,notiz:v['p-notiz'].trim(),quelleUrl:url,quelle:'',art:'Sonstiges',status:'gemerkt',ort:'',land:'',info:'',maps:'',reise,fav:false,lat:null,lng:null,erfasst:iso(new Date()),ergaenzen:true}})}
+  $('db').querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const v=vals(),name=v['p-name'].trim(),url=v['p-url'].trim(),notiz=v['p-notiz'].trim(),erfasst=iso(new Date());
+    if(!name&&!picked.length)return toast('Bitte einen Namen eintragen oder ein Bild auswählen.');if(url&&!safe(url))return toast('Der Link muss mit https:// beginnen.');$('ok').disabled=true;
+    const good=picked.length?await write(()=>store.addShots(picked.map(d=>d.split(',')[1]),{name,notiz,link:url,reise,erfasst}),picked.length===1?'Screenshot gespeichert':picked.length+' Screenshots gespeichert')
+      :await write(()=>store.add('orte',{name,notiz,quelleUrl:url,quelle:'',art:'Sonstiges',status:'gemerkt',ort:'',land:'',info:'',maps:'',reise,fav:false,lat:null,lng:null,erfasst,ergaenzen:true}),'Gespeichert');
+    if(good){picked=[];$('dlg').close()}else if($('ok'))$('ok').disabled=false})}
 function placeForm(id,v0){const p=id?O.find(x=>x.id===id):{status:'gemerkt',art:'Restaurant',reise:view==='reise'?cur:''};if(!p)return;
   open(id?'Tipp bearbeiten':'Neuer Tipp',`${id?'':'<div class="row"><button type="button" id="sw">Stattdessen eine Reise anlegen</button></div>'}<form>
   <label class="full">Name${inp('p-name',p.name,'required maxlength="140"')}</label><label>Art${sl('p-art',ARTEN.includes(p.art)?ARTEN:[...ARTEN,p.art],p.art)}</label><label>Status${sl('p-status',STATI,p.status)}</label>
@@ -314,9 +346,10 @@ function setup(){const need=!store.status().token&&!loaded.r;document.body.class
   $('setup').innerHTML=`<h2>Einmal verbinden</h2>${installed?'':'<p class="note" style="margin-top:12px">Du bist gerade im Browser. Sicherer ist die App vom Home-Bildschirm oder am Mac aus dem Dock, denn sie hat ihren eigenen Speicher. Dort den Schlüssel eintragen, nicht hier.</p>'}<ol><li><a href="${KEY_URL}" target="_blank" rel="noopener">Schlüssel bei GitHub anlegen</a></li><li>Bei „Expiration“ „Custom“ und ein Datum in etwa einem Jahr wählen</li><li>Bei „Repository access“ „Only select repositories“ und dann <b>reise-daten</b> wählen</li><li>Unten auf „Generate token“ tippen, kopieren und hier einfügen</li></ol>${keyForm}`;wireKey($('setup'),()=>{})}
 $('set').onclick=()=>{const s=store.status();
   open('Einstellungen',`<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?'Alles abgeglichen.':'Noch nicht verbunden.'))}</p><p class="soft">${s.lastSync?'Zuletzt '+esc(new Date(s.lastSync).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${s.open===1?'1 Änderung wartet':s.open+' Änderungen warten'} auf Verbindung.`:''}${gesichert?`<br>Zweite Sicherung außerhalb von GitHub: Stand ${esc(fmt(gesichert))}`:''}</p>
-  ${s.token?`<form id="uf"><label>Schlüssel gültig bis<input id="ubis" type="date" value="${esc(s.until)}"></label></form><label class="chk" style="margin-top:14px"><input type="checkbox" id="inapp" ${store.inApp(apple)?'checked':''}>Chats in der Claude-App öffnen</label><div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details><summary>Daten als Datei sichern</summary><div class="row"><button id="xjson">Alles als JSON</button><button id="xkml">Tipps als KML</button></div></details><details id="dk"><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
+  ${s.token?`<form id="uf"><label>Schlüssel gültig bis<input id="ubis" type="date" value="${esc(s.until)}"></label></form><label class="chk" style="margin-top:14px"><input type="checkbox" id="inapp" ${store.inApp(apple)?'checked':''}>Chats in der Claude-App öffnen</label><div class="row"><button class="main" id="now">Jetzt abgleichen</button></div><details><summary>Daten als Datei sichern</summary><div class="row"><button id="xjson">Alles als JSON</button><button id="xkml">Tipps als KML</button></div></details>${(n=>n?`<details><summary>Screenshots (${n})</summary><p class="soft">Alle Bilder löschen, die ausgelesenen Tipps bleiben erhalten.</p><div class="row"><button id="alldel">Alle Screenshots löschen</button></div></details>`:'')(new Set(O.flatMap(p=>p.bilder)).size)}<details id="dk"><summary>Schlüssel erneuern</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">Neuen Schlüssel anlegen</a>, nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.</p>${keyForm}</details><details><summary>Von diesem Gerät entfernen</summary><p class="soft">Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.${s.open?' Noch nicht abgeglichene Änderungen gehen verloren.':''}</p><div class="row"><button id="off">Entfernen</button></div></details>`:''}`);
   if(!s.token)return;
   $('now').onclick=async()=>{$('now').disabled=true;await store.sync();const n=store.status();if($('now'))$('set').onclick();toast(n.state==='ok'?'Abgeglichen':n.message)};
+  if($('alldel'))$('alldel').onclick=()=>sure($('alldel'),async()=>{if(await write(()=>store.dropImages([...new Set(O.flatMap(p=>p.bilder))]),'Alle Screenshots gelöscht'))$('set').onclick()});
   $('inapp').onchange=()=>{store.setInApp($('inapp').checked);render();toast('Gemerkt')};
   $('xjson').onclick=xjson;$('xkml').onclick=xkml;
   $('ubis').onchange=()=>{store.setUntil($('ubis').value);toast('Gemerkt')};$('uf').onsubmit=e=>e.preventDefault();
@@ -325,11 +358,11 @@ $('set').onclick=()=>{const s=store.status();
 
 /* ---------- Start ---------- */
 let seen='';
-function refresh(){const d=store.snapshot(),s=store.status(),k=JSON.stringify(d);
+function refresh(){const d=store.snapshot(),s=store.status(),k=JSON.stringify(d)+s.shots;
   const left=s.token&&s.until?until(s.until):null,soon=left!==null&&left<=21;
   $('set').classList.toggle('warn',s.state==='error'||soon||s.open>0&&s.state!=='busy');
   $('note').hidden=!soon;if(soon)$('note').textContent=left<0?'Der Zugangsschlüssel ist abgelaufen. Bitte unter Einstellungen erneuern.':`Der Zugangsschlüssel läuft in ${left===1?'1 Tag':left+' Tagen'} ab. Bitte unter Einstellungen erneuern.`;
-  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;gesichert=d.gesichert;loaded={r:d.ready,o:d.ready};render()}
+  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;gesichert=d.gesichert;eingang=d.eingang;loaded={r:d.ready,o:d.ready};render()}
   if(!d.ready)$('sub').textContent=s.message||(s.token?'Wird geladen …':'Alle Reisen und Tipps an einem Ort.');
   setup()}
 store.onChange(refresh);

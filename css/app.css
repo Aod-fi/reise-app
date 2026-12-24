@@ -73,6 +73,13 @@ details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;fon
 .pack li{align-items:center;padding-block:4px}.pack button{border-color:transparent;font-size:14px;color:var(--soft);padding-inline:8px}.pack label{padding-block:8px}
 .addrow{display:flex;gap:8px;margin-top:10px}.addrow input{flex:1}.addrow button{flex:none}
 .filters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.shots{display:flex;flex-wrap:wrap;gap:8px}.shots:empty{display:none}.shots button{padding:0;overflow:hidden;width:72px;height:96px;position:relative}.shots img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.shots button::after{content:"×";position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#10232b;color:#fff;font:700 17px/21px system-ui;text-align:center}
+.pick{position:relative;display:flex;align-items:center;justify-content:center;min-height:52px;border:2px dashed var(--line);border-radius:8px;cursor:pointer}.pick input{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}.pick:focus-within{outline:3px solid var(--link)}
+.shot{display:block;width:100%;border-radius:8px;margin-top:12px}
+.note :is(a,button){font-weight:600}.lnk{all:unset;cursor:pointer;color:var(--link);text-decoration:underline}.lnk:focus-visible{outline:3px solid var(--link)}
+#v-fundgrube .note{margin-bottom:8px}#neubar{margin:0 0 6px}
+.line p.txt{white-space:pre-line;color:var(--ink);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;margin-top:3px}
 .note{background:var(--fill);border-radius:4px;padding:6px 10px}
 .fav{color:var(--red)}
 .head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}

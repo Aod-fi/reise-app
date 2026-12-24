@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'self' https://api.github.com;style-src 'self' 'unsafe-inline';img-src 'self' data:;object-src 'none';base-uri 'none';form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'self' https://api.github.com;style-src 'self' 'unsafe-inline';img-src 'self' data: blob:;object-src 'none';base-uri 'none';form-action 'none'">
 <title>Reise-Zentrale</title>
 <meta name="theme-color" content="#0b6a94">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,7 +24,7 @@
 <main class="w">
   <p id="note" class="note" style="margin-bottom:16px" role="status" hidden></p>
   <section id="setup" class="setup" hidden></section>
-  <section id="v-heute"><div id="trip"></div>
+  <section id="v-heute"><p class="note" id="h-neu" style="margin-bottom:12px" hidden></p><div id="trip"></div>
     <div class="cols"><div><h2>Nächste Termine</h2><ul class="dates" id="dates"></ul></div>
     <div><h2>Zu erledigen</h2><ul class="todo" id="todo"></ul><details id="latert"><summary id="latern"></summary><ul class="todo" id="later"></ul></details></div></div>
     <div class="row"><button data-near="1">Tipps in meiner Nähe</button></div>
@@ -37,7 +37,7 @@
     <div class="zoom"><button id="zin" aria-label="Karte vergrößern">+</button><button id="zout" aria-label="Karte verkleinern">−</button><button id="zall">Alles</button></div></div>
   <section id="v-reisen" hidden><div class="list" id="next"></div><details><summary id="pastn">Vergangene Reisen</summary><div class="list" id="past"></div></details></section>
   <section id="v-reise" hidden></section>
-  <section id="v-fundgrube" hidden><p class="soft" id="nearn" role="status" hidden></p><p class="soft" id="fcount"></p><div class="list two" id="places"></div><div class="row"><button id="more" hidden>Mehr zeigen</button></div></section>
+  <section id="v-fundgrube" hidden><p class="soft" id="nearn" role="status" hidden></p><p class="note" id="wartet" hidden></p><p class="note" id="t-neu" hidden></p><div class="row" id="neubar" hidden><button class="ink" id="seen">Alles gesehen</button><button id="seendel">Gesehen, Screenshots löschen</button></div><p class="soft" id="fcount"></p><div class="list two" id="places"></div><div class="row"><button id="more" hidden>Mehr zeigen</button></div></section>
 </main>
 <dialog id="dlg" aria-labelledby="dt"><div class="head"><h2 id="dt"></h2><button id="dx" type="button">Schließen</button></div><div id="db"></div></dialog>
 <div id="toast" role="status" hidden></div>
