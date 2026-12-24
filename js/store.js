@@ -3,7 +3,7 @@
 // von GitHub angewendet. So gehen Einträge, die andere inzwischen gemacht haben, nicht verloren.
 const REPO = 'Aod-fi/reise-daten', FILE = 'data/reisen.json', BRANCH = 'main';
 const REST = `https://api.github.com/repos/${REPO}/contents/`, API = REST + FILE;
-const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app' };
+const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app', drop: 'reise.drop' };
 
 const read = (k, f) => { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch { return f; } };
 const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -28,6 +28,10 @@ export function apply(data, op) {
   else if (op.kind === 'task') { // ohne Feldname: Aufgaben
     const t = rows(c[id]?.[op.f || 'aufgaben']).find((x) => x.t === op.t);
     if (t) t.done = op.done;
+  } else if (op.kind === 'seen') { // ausgelesene Tipps als angesehen markieren
+    for (const i of op.ids) if (data.orte?.[i]) data.orte[i].pruefen = false;
+  } else if (op.kind === 'unshot') { // Screenshots bei allen Tipps austragen, denn mehrere können dasselbe Bild haben
+    for (const o of Object.values(obj(data.orte))) if (Array.isArray(o?.bilder)) o.bilder = o.bilder.filter((b) => !op.paths.includes(b));
   } else if (op.kind === 'pack') { // Packliste: Dinge ergänzen, Doppeltes auslassen
     if (c[id]) for (const t of op.items) if (!(c[id].packliste = rows(c[id].packliste)).some((x) => x.t === t)) c[id].packliste.push({ t, done: false });
   } else if (op.kind === 'unpack') {
@@ -54,6 +58,15 @@ export const setTask = (id, t, done) => push({ kind: 'task', path: 'reisen/' + i
 export const setPacked = (id, t, done) => push({ kind: 'task', path: 'reisen/' + id, f: 'packliste', t, done });
 export const addPack = (id, items) => push({ kind: 'pack', path: 'reisen/' + id, items });
 export const removePack = (id, t) => push({ kind: 'unpack', path: 'reisen/' + id, t });
+export const setSeen = (ids) => push({ kind: 'seen', path: 'orte/', ids });
+export function dropImages(paths) {
+  put(K.drop, [...new Set([...read(K.drop, []), ...paths])]);
+  push({ kind: 'unshot', path: 'orte/', paths });
+}
+export function removeUpload(id) { // Upload verwerfen, bevor er ausgelesen ist
+  put(K.drop, [...new Set([...read(K.drop, []), ...pics(current().eingang?.[id]?.bilder, 'eingang')])]);
+  remove('eingang/' + id);
+}
 export function update(path, data, before = {}) { // nur geänderte Felder merken
   const d = Object.fromEntries(Object.entries(data).filter(([k, v]) => !same(v, before[k])));
   if (Object.keys(d).length) push({ kind: 'update', path, data: d });
@@ -70,10 +83,10 @@ async function call(url, init = {}, tok = token) {
   } catch { throw Object.assign(new Error('Gerade keine Verbindung. Deine Änderungen bleiben auf dem Gerät.'), { net: true }); }
   if (r.ok) return r;
   if (init.method === 'PUT' && (r.status === 409 || r.status === 422)) throw Object.assign(new Error('Gleichzeitige Änderung'), { conflict: true, status: r.status });
-  throw new Error(r.status === 401 ? 'Der Zugangsschlüssel ist ungültig oder abgelaufen.'
+  throw Object.assign(new Error(r.status === 401 ? 'Der Zugangsschlüssel ist ungültig oder abgelaufen.'
     : r.status === 404 ? 'Kein Zugriff auf die Daten. Gilt der Schlüssel für reise-daten?'
       : r.status === 403 ? 'Der Schlüssel darf das nicht. Er braucht „Contents: Read and write“.'
-        : 'GitHub antwortet gerade nicht richtig (Fehler ' + r.status + ').');
+        : 'GitHub antwortet gerade nicht richtig (Fehler ' + r.status + ').'), { status: r.status });
 }
 async function load(tok) {
   const j = await (await call(API + '?ref=' + BRANCH, {}, tok)).json();
@@ -89,7 +102,7 @@ export function sync() {
   if (!token) return Promise.resolve();
   if (running) { again = true; return running; }
   running = (async () => {
-    do { again = false; await once(); if (state === 'ok') await sendShots(); } while (again && state === 'ok');
+    do { again = false; await once(); if (state === 'ok') await sendShots(); if (state === 'ok') await dropFiles(); } while (again && state === 'ok');
   })().finally(() => { running = null; });
   return running;
 }
@@ -169,6 +182,26 @@ async function sendShots() {
   } catch (e) { if (mine !== session) return; state = e.net ? 'offline' : 'error'; message = e.message; }
   await countShots();
 }
+// Zum Löschen vorgemerkte Dateien entfernen. Klappt es nicht, bleibt der Vormerk für den nächsten Abgleich.
+async function dropFiles() {
+  const mine = session;
+  for (const path of read(K.drop, [])) {
+    try {
+      for (let n = 0; ; n++) {
+        try {
+          const { sha } = await (await call(`${REST}${path}?ref=${BRANCH}`)).json();
+          await call(REST + path, { method: 'DELETE', body: JSON.stringify({ message: 'Screenshot gelöscht', branch: BRANCH, sha }) });
+          break;
+        } catch (e) {
+          if (e.status === 404) break; // schon weg
+          if ((e.status !== 409 && e.status !== 422) || n > 3) throw e;
+        }
+      }
+    } catch (e) { if (mine === session) { state = e.net ? 'offline' : 'error'; message = e.message; emit(); } return; }
+    if (mine !== session) return;
+    put(K.drop, read(K.drop, []).filter((x) => x !== path));
+  }
+}
 export async function image(path) { // gespeicherten Screenshot laden
   return URL.createObjectURL(new Blob([await (await call(`${REST}${path}?ref=${BRANCH}`, { headers: { Accept: 'application/vnd.github.raw+json' } })).arrayBuffer()], { type: 'image/jpeg' }));
 }
@@ -212,14 +245,17 @@ const trip = (id, d) => ({
   links: rows(d.links).map((l) => ({ t: txt(l.t), u: txt(l.u) })),
   punkte: rows(d.punkte).map((q) => (Array.isArray(q) ? { lat: q[0], lng: q[1] } : { lat: q.lat, lng: q.lng })).filter((q) => num(q.lat) !== null && num(q.lng) !== null),
 });
+// Nur eigene Bildpfade, nie etwas anderes aus dem Repo laden oder löschen
+const pics = (x, dir) => (Array.isArray(x) ? x : []).filter((b) => typeof b === 'string' && b.startsWith(dir + '/') && /^\w+\/[\w-]+\.jpg$/.test(b));
+const upload = (id, d) => ({ id, name: txt(d.name), notiz: txt(d.notiz), erfasst: date(d.erfasst), bilder: pics(d.bilder, 'eingang') });
 const spot = (id, d) => ({
   id, ...Object.fromEntries(['art', 'ort', 'land', 'info', 'notiz', 'quelle', 'quelleUrl', 'maps', 'reise', 'status'].map((k) => [k, txt(d[k])])),
-  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, bilder: (Array.isArray(d.bilder) ? d.bilder : []).filter((b) => typeof b === 'string' && /^bilder\/[\w-]+\.jpg$/.test(b)), lat: num(d.lat), lng: num(d.lng),
+  name: txt(d.name) || 'Ohne Namen', erfasst: date(d.erfasst), fav: d.fav === true, ergaenzen: d.ergaenzen === true, pruefen: d.pruefen === true, bilder: pics(d.bilder, 'bilder'), lat: num(d.lat), lng: num(d.lng),
 });
 const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d === 'object').map(([id, d]) => f(id, d));
 export function snapshot() {
   const d = current();
-  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: Object.keys(obj(d.eingang)).length, chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
+  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: list(d.eingang, upload), chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
 }
 export const raw = current; // unveränderter Datenbestand, damit eine Sicherung wieder eingespielt werden kann
 export const status = () => ({ state, message, lastSync, open: ops.length + waiting, shots: waiting, token: !!token, until: read(K.until, '') });
