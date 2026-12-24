@@ -8,6 +8,9 @@ Private Übersicht über Reisen und Tipps als Web-App für iPhone und Laptop. Hi
 - `js/sprache.js`: Texte auf Englisch. Jeder sichtbare Text steht im Programm als `tx('Deutsch')` und braucht dort eine Übersetzung.
 - `js/info.js`: Anleitung hinter dem Info-Button, auf Deutsch und Englisch
 - `js/teilen.js`: Teilen-Link. Die Tipps stehen im Link hinter dem `#`, ohne Server. `FELDER` legt fest, was mitkommt: nie Zeiträume, Buchungen, Notizen oder Reisen.
+- `js/strassen.js`: Kacheln von OpenStreetMap, ab Zoomstufe 6, nur der sichtbare Ausschnitt
+- `js/wetter.js`: Vorhersage von Open-Meteo für den Reiseort
+- `js/kalender.js`: Kalenderdatei mit Buchungen und Fristen
 - `js/store.js`: lokaler Speicher und Abgleich mit GitHub
 - `sw.js`: Offline-Speicher. Bei jeder Änderung `VERSION` erhöhen, sonst sehen Geräte die alte Fassung.
 

@@ -5,7 +5,7 @@ import { tx } from './sprache.js';
 
 const REPO = 'Aod-fi/reise-daten', FILE = 'data/reisen.json', BRANCH = 'main';
 const REST = `https://api.github.com/repos/${REPO}/contents/`, API = REST + FILE;
-const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app', drop: 'reise.drop' };
+const K = { token: 'reise.token', data: 'reise.data', ops: 'reise.ops', time: 'reise.time', until: 'reise.until', app: 'reise.app', drop: 'reise.drop', net: 'reise.net' };
 
 const read = (k, f) => { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch { return f; } };
 const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -47,6 +47,12 @@ export function apply(data, op) {
     for (const i of op.ids) if (data.orte?.[i]) data.orte[i].pruefen = false;
   } else if (op.kind === 'unshot') { // Screenshots bei allen Tipps austragen, denn mehrere können dasselbe Bild haben
     for (const o of Object.values(obj(data.orte))) if (Array.isArray(o?.bilder)) o.bilder = o.bilder.filter((b) => !op.paths.includes(b));
+  } else if (op.kind === 'row') { // eine Aufgabe oder Buchung ergänzen, ändern (key: bisherige Zeile) oder entfernen (row: null)
+    if (c[id]) {
+      const l = c[id][op.f] = rows(c[id][op.f]), key = LINE[op.f], i = op.key ? l.findIndex((x) => key(x) === op.key) : -1;
+      if (!op.key) { if (!l.some((x) => key(x) === key(op.row))) l.push(op.row); }
+      else if (i >= 0) l.splice(i, 1, ...(op.row ? [{ ...l[i], ...op.row }] : []));
+    }
   } else if (op.kind === 'pack') { // Packliste: Dinge ergänzen, Doppeltes auslassen
     if (c[id]) for (const t of op.items) if (!(c[id].packliste = rows(c[id].packliste)).some((x) => x.t === t)) c[id].packliste.push({ t, done: false });
   } else if (op.kind === 'unpack') {
@@ -76,6 +82,8 @@ export const setTask = (id, t, done) => push({ kind: 'task', path: 'reisen/' + i
 export const setPacked = (id, t, done) => push({ kind: 'task', path: 'reisen/' + id, f: 'packliste', t, done });
 export const addPack = (id, items) => push({ kind: 'pack', path: 'reisen/' + id, items });
 export const removePack = (id, t) => push({ kind: 'unpack', path: 'reisen/' + id, t });
+export const lineKey = (f, row) => LINE[f](row);
+export const setRow = (id, f, old, row) => push({ kind: 'row', path: 'reisen/' + id, f, key: old && LINE[f](old), row });
 export const setSeen = (ids) => push({ kind: 'seen', path: 'orte/', ids });
 export function dropImages(paths) {
   put(K.drop, [...new Set([...read(K.drop, []), ...paths])]);
@@ -121,7 +129,7 @@ export function sync() {
   if (!token) return Promise.resolve();
   if (running) { again = true; return running; }
   running = (async () => {
-    do { again = false; await once(); if (state === 'ok') await sendShots(); if (state === 'ok') await dropFiles(); } while (again && state === 'ok');
+    do { again = false; await once(); if (state === 'ok') await sendShots(); if (state === 'ok') await dropFiles(); } while (again);
   })().finally(() => { running = null; });
   return running;
 }
@@ -238,6 +246,8 @@ export async function connect(t, until = '') {
 }
 export const inApp = (f) => read(K.app, f) === true;
 export const setInApp = (v) => put(K.app, v);
+export const online = () => read(K.net, true) !== false; // Straßenkarte und Wetter
+export const setOnline = (v) => put(K.net, v);
 export const setUntil = (d) => { put(K.until, d); emit(); };
 export function disconnect() {
   session++;

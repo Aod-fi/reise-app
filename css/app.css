@@ -51,7 +51,7 @@ main{padding-block:16px 28px}h2{font-size:19px}
 .segs button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0003}
 #tools{display:flex;gap:8px;margin-block:0 10px}#tools>button{padding-inline:11px;font-size:15px}.seg{display:flex}.seg button{border-radius:6px 0 0 6px;padding-inline:13px;font-size:15px}.seg button+button{border-radius:0 6px 6px 0;border-left:0}
 #f-q{margin-bottom:10px}
-.mapbox{position:relative;height:calc(100dvh - 60px - var(--tab) - 175px);min-height:300px;border-radius:10px;overflow:hidden}
+.mapbox{position:relative;height:calc(100dvh - 60px - var(--tab) - 232px);min-height:300px;border-radius:10px;overflow:hidden}
 #map{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .zoom{position:absolute;right:12px;top:12px;display:flex;gap:6px}.zoom button{background:#fff;color:#10232b;border-color:transparent;min-width:44px;padding:8px 12px}
 #hint{position:absolute;left:12px;bottom:12px;background:#fff;color:#10232b;border-radius:6px;padding:6px 10px;font-size:14px}
@@ -105,3 +105,11 @@ body.guest :is(#tabs,#add,#f-st){display:none}body.guest{--tab:0px}
 .tline{display:flex;justify-content:space-between;gap:12px;min-height:28px}.tline .lnk{margin-left:auto;font-size:15px;font-weight:600}
 .tline:not(:has(>:not([hidden]))){display:none}
 .info{border-top:1px solid var(--line);margin:0}.info:first-child{margin-top:12px}.info p,.info ul{margin:0 0 10px}.info ul{padding-left:20px}.info li{margin-bottom:5px}
+/* Eine Zeile bearbeiten */
+.ed{flex:none;border-color:transparent;min-width:44px;padding:8px;color:var(--soft)}.ed svg{width:19px;height:19px}
+.todo.edit li{grid-template-columns:28px minmax(0,1fr) auto 44px;align-items:center;padding-block:4px}.book li:has(.ed){grid-template-columns:92px minmax(0,1fr) 44px}
+.addrow.task{flex-wrap:wrap;margin:0 0 10px}.addrow.task>input{flex:1 1 100%}.addrow.task label{flex:1;display:flex;align-items:center;gap:8px;font-weight:400}
+/* Tipps nach Reise: eine Zeile, seitlich zu schieben */
+.scope{display:flex;gap:6px;overflow-x:auto;margin:0 calc(50% - 50vw) 10px;padding:3px max(16px,calc(50vw - 50%));scrollbar-width:none}.scope button{flex:none;padding:6px 12px;font-size:15px}.scope small{font-weight:400}
+#wetter{margin-top:20px}.days{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.days div{display:grid;align-content:start;font-size:14.5px;line-height:1.4;border-top:1px solid var(--line);padding-top:7px}.days small{color:var(--soft);font-size:13px}.src{font-size:13px;margin-top:4px}
+#osm{position:absolute;right:0;bottom:0;background:#ffffffd9;color:#0b4d6b;font-size:12px;padding:2px 7px;border-radius:6px 0 0}
