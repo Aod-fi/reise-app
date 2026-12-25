@@ -13,7 +13,7 @@ const safe=u=>/^https:\/\//.test(u||'')?u:'';
 const ARTEN=['Restaurant','Café','Bar','Hotel','Strand','Natur','Aktivität','Sehenswert','Aussicht','Einkaufen','Route','Reiseinfo','Sonstiges'];
 const STATI=['gemerkt','war da','eher nicht'];
 const RST=[['idee',tx('Idee')],['planung',tx('In Planung')],['gebucht',tx('Gebucht')],['vorbei',tx('Vorbei')]];
-let R=[],O=[],eingang=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',gesichert='';
+let R=[],O=[],eingang=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',appChat='',IMMER=[],gesichert='';
 /* Eigener Standort: nur im Arbeitsspeicher, wird nie gespeichert oder verschickt */
 let me=null,near=false,filtOpen=false;
 /* Tipps einer Reise, null: die laufende oder nächste Reise, '': alle */
@@ -134,9 +134,12 @@ const pageList=r=>r.links.filter(l=>safe(l.u)&&own(l.u));
 const linkBtns=l=>l.map(x=>`<a class="btn" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t||'Link')}</a>`).join('');
 /* Reisen ohne eigenen Thread führen in den Projekt-Chat */
 const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" ${chatAttr(r.chat)}>${tx('Chat öffnen')}</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">${tx('Im Projekt-Chat starten')}</a>`:'';
+/* Thread, in dem die App selbst verbessert wird. Die Adresse steht in den Daten, nicht hier. */
+const appBtn=()=>safe(appChat)?`<div class="row"><a class="btn" ${chatAttr(appChat)}>${bubble}${tx('Diese App verbessern')}</a></div>`:'';
 const loading=k=>!loaded[k]?'<p class="empty">'+tx('Wird geladen …')+'</p>':'';
-function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(!t.done&&n<0?tx('Überfällig'):!t.done&&n<2?rel(n):fmt(t.bis))}</b>`:withTrip?'':'<b></b>'}${withTrip?'':pencil('aufgaben',i,t.t)}</li>`}
-const pencil=(f,i,t)=>`<button class="ed" data-row="${f}" data-i="${i}" aria-label="${esc(tx('{a} bearbeiten',{a:t}))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg></button>`;
+function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(!t.done&&n<0?tx('Überfällig'):!t.done&&n<2?rel(n):fmt(t.bis))}${t.zeit?`<small>${esc(tx('{a} Uhr',{a:t.zeit}))}</small>`:''}</b>`:withTrip?'':'<b></b>'}${withTrip?'':pencil('aufgaben',i,t.t)}</li>`}
+const penSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>';
+const pencil=(f,i,t)=>`<button class="ed" data-row="${f}" data-i="${i}" aria-label="${esc(tx('{a} bearbeiten',{a:t}))}">${penSvg}</button>`;
 /* Heute: die nächsten Termine aller eigenen Reisen. Heutiges bleibt den ganzen Tag stehen, weil Uhrzeiten Ortszeiten sind. */
 /* Wetter am Ort der laufenden Reise, sonst für die ersten Tage der nächsten, sobald die Vorhersage so weit reicht */
 function showWeather(r){const w=$('wetter'),q=r&&pts(r)[0],n=r?until(r.von):null;w.hidden=true;if(!q||!store.online()||n===null||n>12)return;
@@ -148,10 +151,10 @@ function renderToday(){
   $('trip').innerHTML=loading('r')||(top?`<div class="cur"><h2><a href="#reise-${esc(top.id)}">${esc(top.titel)}</a></h2><p class="soft">${esc(live?tx('Bis {a}',{a:fmt(live.bis||live.von,{day:'numeric',month:'long'})})+(nx?tx(', danach {a} in {b}',{a:nx.titel,b:d(until(nx.von))}):''):tx('Beginnt in {a}, {b}',{a:d(until(top.von)),b:span(top)}))}</p><div class="row">${chatBtn(top,'ink')}<a class="btn" href="#reise-${esc(top.id)}">${tx('Zur Reise')}</a></div></div>`:'<p class="soft">'+tx('Keine Reise geplant. Unter „Reisen“ legst du mit „Neu“ eine an.')+'</p>');
   showWeather(top);
   const all=own.filter(r=>r.status!=='idee').flatMap(r=>r.gebucht.filter(g=>g.datum&&until(g.datum)>=0).map(g=>({r,g}))).sort((a,b)=>when(a.g).localeCompare(when(b.g)));
-  const pack=own.filter(r=>{const n=until(r.von);return n!==null&&n>=0&&n<=7&&r.packliste.some(p=>!p.done)});
+  const pack=own.filter(r=>{const n=until(r.von);return n!==null&&n>=0&&n<=7&&packOf(r).some(p=>!p.done)});$('hcal').hidden=!mine().some(r=>calItems(r).length);
   // Die nächsten zwei Tage mit Terminen, ein Tag wird nie mittendrin abgeschnitten
   $('dates').innerHTML=[...new Set(all.map(x=>x.g.datum))].slice(0,2).map(t=>{const n=until(t);return `<li><b class="${n<2?'late':''}">${esc(rel(n))}<small>${esc(fmt(t,{day:'numeric',month:'short'}))}</small></b><div>${all.filter(x=>x.g.datum===t).map(({r,g})=>`<a href="#reise-${esc(r.id)}">${g.zeit?`<span>${esc(g.zeit)}</span> `:''}${esc(g.t)}</a>`).join('')}</div></li>`}).join('')
-    +pack.map(r=>`<li><b>${tx('Packen')}</b><div><a href="#reise-${esc(r.id)}/packen">${esc(tx('{t}: {a} von {b} eingepackt',{t:r.titel,a:r.packliste.filter(p=>p.done).length,b:r.packliste.length}))}</a></div></li>`).join('')
+    +pack.map(r=>`<li><b>${tx('Packen')}</b><div><a href="#reise-${esc(r.id)}/packen">${esc((l=>tx('{t}: {a} von {b} eingepackt',{t:r.titel,a:l.filter(p=>p.done).length,b:l.length})+(l.some(p=>p.kaufen)?', '+tx('{n} nachkaufen',{n:l.filter(p=>p.kaufen).length}):''))(packOf(r)))}</a></div></li>`).join('')
     ||(loading('r')?'':'<li style="display:block" class="soft">'+tx('Keine gebuchten Termine eingetragen.')+'</li>');
   const open=act.flatMap(r=>r.aufgaben.map((t,i)=>({r,t,i}))).filter(x=>!x.t.done).sort((a,b)=>(a.t.bis||'9999').localeCompare(b.t.bis||'9999')),li=x=>taskLi(x.r,x.t,x.i,true);
   // Drei Aufgaben, aber alles Überfällige und heute Fällige immer sichtbar
@@ -192,43 +195,74 @@ const when=g=>(g.datum||'9999')+(g.zeit||'99');
 /* Gebuchtes: nur was man unterwegs nachsieht, nie Buchungsnummern oder Türcodes */
 const bookings=r=>{const g=r.gebucht.map((x,i)=>[x,i]).sort((a,b)=>when(a[0]).localeCompare(when(b[0])));
   return `<h2 class="sec">${tx('Gebucht')}</h2>${g.length?`<ul class="book">${g.map(([x,i])=>`<li><b>${esc(fmt(x.datum,{day:'numeric',month:'short'})||tx('Offen'))}${x.zeit?`<small>${esc(tx('{a} Uhr',{a:x.zeit}))}</small>`:''}</b><div><h3>${esc(x.t)}</h3>${x.info?`<p class="soft">${esc(x.info)}</p>`:''}</div>${pencil('gebucht',i,x.t)}</li>`).join('')}</ul>`:''}<div class="row"><button data-row="gebucht">${tx('Buchung eintragen')}</button>${calItems(r).length?`<button data-cal="${esc(r.id)}">${tx('In den Kalender')}</button>`:''}</div>`};
-/* Kalender: die Reise selbst, kommende Buchungen und offene Fristen */
-const calItems=r=>[...(r.von&&until(r.bis||r.von)>=0?[{id:r.id,titel:r.titel,von:r.von,bis:r.bis&&r.bis>=r.von?r.bis:r.von}]:[]),
-  ...r.gebucht.filter(g=>g.datum&&until(g.datum)>=0).map(g=>({id:[r.id,g.datum,g.zeit,g.t].join('|'),titel:g.t,info:[g.info,r.titel].filter(Boolean).join('\n'),von:g.datum,zeit:g.zeit,erinnern:true})),
-  ...r.aufgaben.filter(t=>t.bis&&!t.done&&until(t.bis)>=0).map(t=>({id:[r.id,'frist',t.t].join('|'),titel:tx('Frist: {a}',{a:t.t}),info:r.titel,von:t.bis,erinnern:true}))];
-function calDlg(id){const r=R.find(x=>x.id===id);if(!r)return;const L=calItems(r);
-  open(tx('In den Kalender'),`<ul class="book">${L.map(x=>`<li><b>${esc(fmt(x.von,{day:'numeric',month:'short'}))}${x.zeit?`<small>${esc(tx('{a} Uhr',{a:x.zeit}))}</small>`:''}</b><div>${esc(x.titel)}</div></li>`).join('')}</ul><p class="soft" style="margin-top:12px">${tx('Mit Uhrzeit erinnert dich der Kalender einen Tag und drei Stunden vorher, sonst am Vortag um 9 Uhr. Spätere Änderungen in der App kommen nicht von allein in den Kalender.')}</p><p class="soft" style="margin-top:8px">${tx('Auf dem iPhone: Wähle im Menü „Kalender“. Fehlt das, tippe auf „In Dateien sichern“ und öffne die Datei dort.')}</p><div class="row"><button class="main" id="cgo">${tx('Kalenderdatei erstellen')}</button></div>`);
-  $('cgo').onclick=()=>save('reise-'+r.id+'.ics',ics(L))}
+/* Kalender: kommende Buchungen, offene Fristen und die Reise selbst. f und row: Eintrag, aus dem der Termin stammt */
+const calItems=r=>[...r.gebucht.filter(g=>g.datum&&until(g.datum)>=0).map(g=>({r,id:[r.id,g.datum,g.zeit,g.t].join('|'),titel:g.t,info:[g.info,r.titel].filter(Boolean).join('\n'),von:g.datum,zeit:g.zeit,erinnern:true,f:'gebucht',row:g})),
+  ...r.aufgaben.filter(t=>t.bis&&!t.done&&until(t.bis)>=0).map(t=>({r,id:[r.id,'frist',t.t].join('|'),titel:tx('Frist: {a}',{a:t.t}),info:r.titel,von:t.bis,zeit:t.zeit,erinnern:true,f:'aufgaben',row:t})),
+  ...(r.von&&until(r.bis||r.von)>=0?[{r,id:r.id,titel:r.titel,von:r.von,bis:r.bis&&r.bis>=r.von?r.bis:r.von,f:''}]:[])];
+/* Eigene Reisen, deren Termine auf „Heute“ und im gemeinsamen Kalenderfenster stehen */
+const mine=()=>R.filter(r=>!r.fremd&&r.status!=='idee'&&state(r).k!=='past');
+/* Jeder Termin einzeln wählbar, ohne id aus allen eigenen Reisen, only: nur diesen vorab ankreuzen. Fehlt eine Uhrzeit, lässt sie sich hier ergänzen und steht danach auch in der Reise. */
+function calDlg(id,only){const from=id?R.filter(x=>x.id===id):mine(),short={day:'numeric',month:'short'},all=from.flatMap(calItems).sort((a,b)=>(a.von+(a.zeit||'99')).localeCompare(b.von+(b.zeit||'99')));if(!all.length)return;
+  const G=[['gebucht',tx('Buchungen')],['aufgaben',tx('Fristen')],['',id?tx('Ganze Reise'):tx('Ganze Reisen')]].map(([f,t])=>[t,all.filter(x=>x.f===f)]).filter(g=>g[1].length),L=G.flatMap(g=>g[1]);
+  const li=(x,i)=>`<li><input type="checkbox" id="c-${i}" data-c="${i}" ${x.id===only?'checked':''}><label for="c-${i}">${esc(x.titel)}<br><span class="soft">${esc(x.bis&&x.bis!==x.von?tx('{a} bis {b}',{a:fmt(x.von,short),b:fmt(x.bis,short)}):fmt(x.von,short))}, ${esc([x.zeit?tx('{a} Uhr',{a:x.zeit}):tx('ganztägig'),!id&&x.f?x.r.titel:''].filter(Boolean).join(', '))}</span></label>${x.row&&!x.zeit?`<label class="tm">${tx('Uhrzeit')}<input type="time" id="cz-${i}"></label>`:''}</li>`;
+  // Über alle Reisen wird es lang: Fristen und ganze Reisen sind dort erst zugeklappt
+  open(tx('In den Kalender'),`<p class="soft" style="margin-top:12px">${tx('Wähle aus, was in deinen Kalender soll. Jeder Eintrag wird ein eigener Termin.')}</p><div class="row"><button id="call">${tx('Alle')}</button><button id="cnone">${tx('Keine')}</button></div>
+  ${G.map(([t,l],i)=>`<details class="fold" ${id||!i?'open':''}><summary>${esc(t)} <small>${l.length}</small></summary><ul class="todo cal">${l.map(x=>li(x,L.indexOf(x))).join('')}</ul></details>`).join('')}
+  <div class="row"><button class="main" id="cgo"></button></div><p class="soft" style="margin-top:12px">${tx('Mit Uhrzeit erinnert dich der Kalender einen Tag und drei Stunden vorher, sonst am Vortag um 9 Uhr. Spätere Änderungen in der App kommen nicht von allein in den Kalender.')}</p><p class="soft" style="margin-top:8px">${tx('Auf dem iPhone: Wähle im Menü „Kalender“. Fehlt das, tippe auf „In Dateien sichern“ und öffne die Datei dort.')}</p>`);
+  const boxes=[...$('db').querySelectorAll('[data-c]')],count=()=>{const n=boxes.filter(b=>b.checked).length;$('cgo').disabled=!n;$('cgo').textContent=n?pl(n,'1 Termin übernehmen','{n} Termine übernehmen'):tx('Noch nichts ausgewählt')},set=v=>{boxes.forEach(b=>b.checked=v);count()};
+  $('db').onchange=count;$('call').onclick=()=>set(true);$('cnone').onclick=()=>set(false);count();
+  $('cgo').onclick=async()=>{const pick=L.map((x,i)=>({...x,neu:$('cz-'+i)?.value||''})).filter((x,i)=>boxes[i].checked),neu=pick.filter(x=>x.neu);
+    if(neu.length&&!await write(()=>neu.forEach(x=>store.setRow(x.r.id,x.f,x.row,{...x.row,zeit:x.neu})),tx('Uhrzeit gespeichert')))return;
+    $('dlg').close();save((id?'reise-'+id:'reise-termine')+'.ics',ics(pick.map(x=>x.neu?{...x,zeit:x.neu}:x)))}}
 /* Eine Aufgabe oder Buchung anlegen, ändern, löschen */
 function rowDlg(f,i){const r=R.find(x=>x.id===cur);if(!r)return;const old=i===undefined?null:r[f][+i],x=old||{},task=f==='aufgaben';if(i!==undefined&&!old)return;
-  open(task?tx('Aufgabe bearbeiten'):old?tx('Buchung bearbeiten'):tx('Buchung eintragen'),task?`<form><label class="full">${tx('Aufgabe')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Frist')}${inp('w-datum',x.bis,'type="date"')}</label>${foot(old)}</form>`
-   :`<form><label class="full">${tx('Was ist gebucht?')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Datum')}${inp('w-datum',x.datum,'type="date"')}</label><label>${tx('Uhrzeit')}${inp('w-zeit',x.zeit,'type="time"')}</label><label class="full">${tx('Hinweis')}<small>${tx('Bitte keine Buchungsnummern oder Türcodes.')}</small><textarea id="w-info">${esc(x.info)}</textarea></label>${foot(old)}</form>`);
+  const c=old&&calItems(r).find(x=>x.row===old),cal=c?`<div class="row"><button type="button" id="wcal">${tx('In den Kalender')}</button></div>`:'';
+  open(task?tx('Aufgabe bearbeiten'):old?tx('Buchung bearbeiten'):tx('Buchung eintragen'),task?`<form><label class="full">${tx('Aufgabe')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Frist')}${inp('w-datum',x.bis,'type="date"')}</label><label>${tx('Uhrzeit')}${inp('w-zeit',x.zeit,'type="time"')}</label>${foot(old)}</form>${cal}`
+   :`<form><label class="full">${tx('Was ist gebucht?')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Datum')}${inp('w-datum',x.datum,'type="date"')}</label><label>${tx('Uhrzeit')}${inp('w-zeit',x.zeit,'type="time"')}</label><label class="full">${tx('Hinweis')}<small>${tx('Bitte keine Buchungsnummern oder Türcodes.')}</small><textarea id="w-info">${esc(x.info)}</textarea></label>${foot(old)}</form>${cal}`);
   $('db').querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const v=vals(),t=v['w-t'].trim();if(!t)return;
-    const row=task?{t,bis:v['w-datum'],...(old?{}:{done:false})}:{t,datum:v['w-datum'],zeit:v['w-zeit'],info:v['w-info'].trim()},k=store.lineKey(f,row);
+    const row=task?{t,bis:v['w-datum'],zeit:v['w-datum']&&v['w-zeit'],...(old?{}:{done:false})}:{t,datum:v['w-datum'],zeit:v['w-zeit'],info:v['w-info'].trim()},k=store.lineKey(f,row);
     if((!old||store.lineKey(f,old)!==k)&&r[f].some(y=>store.lineKey(f,y)===k))return toast(tx('Diesen Eintrag gibt es schon'));
     $('ok').disabled=true;if(await write(()=>store.setRow(r.id,f,old,row),tx('Gespeichert')))$('dlg').close();else if($('ok'))$('ok').disabled=false});
+  if($('wcal'))$('wcal').onclick=()=>calDlg(r.id,c.id);
   if($('del'))$('del').onclick=()=>sure($('del'),async()=>{if(await write(()=>store.setRow(r.id,f,old,null),tx('Gelöscht')))$('dlg').close()})}
-/* Packliste */
+/* Packliste: „Immer dabei“ (IMMER) gilt für jede kommende eigene Reise. An der Reise steht davon nur, was abweicht: eingepackt, nachkaufen oder diesmal weggelassen. */
 const GRUND=['Reisepass oder Ausweis','Kreditkarte und Bargeld','Krankenversicherung und Auslandsschutz','Führerschein','Handy und Ladekabel','Powerbank','Reiseadapter','Kopfhörer','Medikamente','Zahnbürste und Kulturbeutel','Sonnenschutz','Unterwäsche und Socken','T-Shirts','Hosen','Pullover oder Jacke','Schuhe','Badesachen','Sonnenbrille','Trinkflasche','Wäschebeutel'].map(x=>tx(x));
-function packing(r){const L=r.packliste,n=L.filter(p=>p.done).length;
-  const from=R.filter(x=>x.id!==r.id&&x.packliste.length).sort((a,b)=>byDate(b,a)).slice(0,4);
-  return `${L.length?`<p class="soft">${tx('{a} von {b} eingepackt',{a:n,b:L.length})}</p>`:'<p class="soft">'+tx('Noch leer.')+'</p>'}
-  <ul class="todo pack">${L.map((p,i)=>`<li><input type="checkbox" id="k-${i}" data-pack="${i}" ${p.done?'checked':''}><label for="k-${i}" style="font-weight:400;display:block" class="${p.done?'done':''}">${esc(p.t)}</label><button data-unpack="${i}" aria-label="${esc(tx('{a} von der Liste nehmen',{a:p.t}))}">${tx('Entfernen')}</button></li>`).join('')}</ul>
+const packOf=r=>{const base=r.fremd||state(r).k==='past'?[]:IMMER;
+  return [...base.map(t=>({t,done:false,...r.packliste.find(p=>p.t===t),immer:true})),...r.packliste.filter(p=>!base.includes(p.t))].filter(p=>!p.weg)};
+const without=r=>r.packliste.filter(p=>p.weg&&IMMER.includes(p.t));
+let packOpen=false;
+function packing(r){const L=packOf(r).map((p,i)=>({...p,i})),n=L.filter(p=>p.done).length,off=without(r).length,own=r.packliste.some(p=>!p.weg&&!IMMER.includes(p.t));
+  const from=own?[]:R.filter(x=>x.id!==r.id&&x.packliste.some(p=>!p.weg&&!IMMER.includes(p.t))).sort((a,b)=>byDate(b,a)).slice(0,3);
+  const li=p=>`<li><input type="checkbox" id="k-${p.i}" data-pack="${p.i}" ${p.done?'checked':''}><label for="k-${p.i}" style="font-weight:400;display:block" class="${p.done?'done':''}">${esc(p.t)}</label>${p.kaufen?`<button data-bought="${p.i}" aria-label="${esc(tx('{a} ist gekauft',{a:p.t}))}">${tx('Gekauft')}</button>`:'<span></span>'}<button class="ed" data-packed="${p.i}" aria-label="${esc(tx('{a} bearbeiten',{a:p.t}))}">${penSvg}</button></li>`;
+  const ul=l=>`<ul class="todo edit pack">${l.map(li).join('')}</ul>`,open=L.filter(p=>!p.done),grp=(t,l)=>l.length?`<h2 class="sec">${t}</h2>${ul(l)}`:'';
+  return `<p class="soft">${L.length?tx('{a} von {b} eingepackt',{a:n,b:L.length}):tx('Noch leer.')}</p>
   <form class="addrow" id="pform"><input id="pnew" maxlength="120" placeholder="${tx('Was muss mit?')}" aria-label="${tx('Neuer Eintrag')}" autocomplete="off" required><button>${tx('Hinzufügen')}</button></form>
-  ${L.length?'':`<div class="row"><button data-packfrom="">${tx('Grundliste einfügen')}</button>${from.map(x=>`<button data-packfrom="${esc(x.id)}">${esc(tx('Von „{a}“ übernehmen',{a:x.titel}))}</button>`).join('')}</div>`}`}
+  ${IMMER.length&&!from.length?'':`<div class="row">${IMMER.length?'':`<button data-packbase>${tx('Grundliste anlegen')}</button>`}${from.map(x=>`<button data-packfrom="${esc(x.id)}">${esc(tx('Von „{a}“ übernehmen',{a:x.titel}))}</button>`).join('')}</div>`}
+  ${grp(tx('Nachkaufen'),open.filter(p=>p.kaufen))}${grp(tx('Nur für diese Reise'),open.filter(p=>!p.kaufen&&!p.immer))}${grp(tx('Immer dabei'),open.filter(p=>!p.kaufen&&p.immer))}
+  ${n?`<details id="packedl" class="fold" ${packOpen?'open':''}><summary>${tx('Eingepackt')} <small>${n}</small></summary>${ul(L.filter(p=>p.done))}</details>`:''}
+  ${off?`<p class="soft" style="margin-top:14px">${pl(off,'1 Teil lässt du diesmal weg.','{n} Teile lässt du diesmal weg.')} <button class="lnk" data-packall>${tx('Zurückholen')}</button></p>`:''}`}
+/* Ein Teil der Packliste: immer dabei, nachkaufen oder diesmal weglassen */
+function packDlg(i){const r=R.find(x=>x.id===cur),p=r&&packOf(r)[i];if(!p)return;const chk=(id,v,t,s)=>`<label class="chk full"><input type="checkbox" id="${id}" ${v?'checked':''}><span>${t}<small>${s}</small></span></label>`;
+  open(p.t,`<form>${chk('q-kauf',p.kaufen,tx('Nachkaufen'),tx('Steht oben auf der Liste, bis du es gekauft hast.'))}${chk('q-immer',p.immer,tx('Immer dabei'),tx('Kommt auf die Packliste jeder Reise.'))}<div class="full row"><button class="main" id="ok">${tx('Speichern')}</button><button type="button" id="qweg">${p.immer?tx('Diesmal weglassen'):tx('Entfernen')}</button></div></form>`);
+  $('db').querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const v=vals();
+    if(await write(()=>{const d={};if(v['q-kauf']!==!!p.kaufen){d.kaufen=v['q-kauf'];if(d.kaufen)d.done=false}
+      // Aus der Grundliste genommen bleibt das Teil auf dieser Reise stehen
+      if(v['q-immer']!==!!p.immer){store.packSet(r.id,p.t,d,true);store.setAlways([p.t],v['q-immer'])}else if('kaufen' in d)store.packSet(r.id,p.t,d)},tx('Gespeichert')))$('dlg').close()});
+  $('qweg').onclick=async()=>{if(await write(()=>p.immer?store.packSet(r.id,p.t,{weg:true,done:false,kaufen:false}):store.removePack(r.id,p.t),p.immer?tx('Diesmal weggelassen'):tx('Entfernt')))$('dlg').close()}}
+document.addEventListener('toggle',e=>{if(e.target.id==='packedl')packOpen=e.target.open},true);
 document.addEventListener('submit',async e=>{if(e.target.id!=='tform')return;e.preventDefault();const t=$('tnew').value.trim(),bis=$('tbis').value,r=R.find(x=>x.id===cur);if(!t||!r)return;
   if(r.aufgaben.some(x=>x.t===t)){toast(tx('Diese Aufgabe gibt es schon'));return}
   $('tnew').value=$('tbis').value='';if(!await write(()=>store.setRow(r.id,'aufgaben',null,{t,done:false,bis}),tx('Hinzugefügt'))){$('tnew').value=t;$('tbis').value=bis}});
 document.addEventListener('submit',async e=>{if(e.target.id!=='pform')return;e.preventDefault();const t=$('pnew').value.trim(),r=R.find(x=>x.id===cur);if(!t||!r)return;
-  if(r.packliste.some(p=>p.t===t)){toast(tx('Steht schon auf der Liste'));return}
-  $('pnew').value='';if(!await write(()=>store.addPack(r.id,[t]),tx('Hinzugefügt')))$('pnew').value=t;$('pnew')?.focus()});
+  if(packOf(r).some(p=>p.t===t)){toast(tx('Steht schon auf der Liste'));return}
+  $('pnew').value='';if(!await write(()=>r.packliste.some(p=>p.t===t)?store.packSet(r.id,t,{weg:false}):store.addPack(r.id,[t]),tx('Hinzugefügt')))$('pnew').value=t;$('pnew')?.focus()});
 function renderTrip(){
   const r=R.find(x=>x.id===cur),v=$('v-reise');
   if(!r){$('segs').innerHTML='';v.innerHTML=loading('r')||`<p class="empty">${tx('Diese Reise gibt es nicht mehr.')} <a href="#reisen">${tx('Zu allen Reisen')}</a></p>`;return[]}
   const s=state(r),tips=O.filter(p=>fits(r,p)).sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)||a.name.localeCompare(b.name,'de')),T=r.aufgaben||[];
   const groups=ARTEN.concat([...new Set(tips.map(p=>p.art))].filter(a=>!ARTEN.includes(a))).map(a=>[a,tips.filter(p=>p.art===a)]).filter(g=>g[1].length);
-  const open=T.filter(t=>!t.done).length,packed=r.packliste.filter(p=>p.done).length;
-  $('segs').innerHTML=[['',tx('Überblick'),''],['aufgaben',tx('Aufgaben'),open||''],['packen',tx('Packen'),r.packliste.length?packed+'/'+r.packliste.length:''],['tipps',tx('Tipps'),tips.length||'']].map(x=>`<button data-seg="${x[0]}" aria-pressed="${seg===x[0]}">${x[1]}${x[2]!==''?` <small>${x[2]}</small>`:''}</button>`).join('');
+  const open=T.filter(t=>!t.done).length,P=packOf(r);
+  $('segs').innerHTML=[['',tx('Überblick'),''],['aufgaben',tx('Aufgaben'),open||''],['packen',tx('Packen'),P.filter(p=>!p.done).length||''],['tipps',tx('Tipps'),tips.length||'']].map(x=>`<button data-seg="${x[0]}" aria-pressed="${seg===x[0]}">${x[1]}${x[2]!==''?` <small>${x[2]}</small>`:''}</button>`).join('');
   // Angefangenes nicht verlieren, wenn der Abgleich die Ansicht neu aufbaut
   const draft=[...v.querySelectorAll('.addrow input')].map(e=>({id:e.id,v:e.value,f:document.activeElement===e}));
   v.innerHTML=seg==='aufgaben'?`<form class="addrow task" id="tform"><input id="tnew" maxlength="200" placeholder="${tx('Was ist zu tun?')}" aria-label="${tx('Neue Aufgabe')}" autocomplete="off" required><label>${tx('Frist')}<input id="tbis" type="date" aria-label="${tx('Frist, kann leer bleiben')}"></label><button>${tx('Hinzufügen')}</button></form><ul class="todo edit">${T.map((t,i)=>[t,i]).sort((a,b)=>a[0].done-b[0].done||(a[0].bis||'9999').localeCompare(b[0].bis||'9999')).map(x=>taskLi(r,...x)).join('')||'<li style="display:block" class="soft">Noch keine.</li>'}</ul>`
@@ -274,21 +308,24 @@ $('more').onclick=()=>{shown+=30;render()};
 /* ---------- Speichern ---------- */
 let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,2600)}
 async function write(fn,ok){if(guest)return false;try{await fn();toast(ok);return true}catch(e){toast(tx('Nicht gespeichert. Der Speicher auf dem Gerät ist voll oder gesperrt.'));render();return false}}
-document.addEventListener('change',e=>{const d=e.target.dataset;if(d.pack!==undefined){const r=R.find(x=>x.id===cur),p=r?.packliste[+d.pack];if(p)write(()=>store.setPacked(r.id,p.t,e.target.checked),e.target.checked?tx('Eingepackt'):tx('Wieder offen'));return}if(d.task===undefined)return;const r=R.find(x=>x.id===d.task);if(!r)return;
+document.addEventListener('change',e=>{const d=e.target.dataset;if(d.pack!==undefined){const r=R.find(x=>x.id===cur),p=r&&packOf(r)[+d.pack];if(p)write(()=>store.packSet(r.id,p.t,e.target.checked?{done:true,kaufen:false}:{done:false}),e.target.checked?tx('Eingepackt'):tx('Wieder offen'));return}if(d.task===undefined)return;const r=R.find(x=>x.id===d.task);if(!r)return;
   write(()=>store.setTask(r.id,r.aufgaben[+d.i].t,e.target.checked),e.target.checked?tx('Erledigt'):tx('Wieder offen'))});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(b.id==='uploads')uploadsDlg();else if(d.place)placeDlg(d.place);
   else if(d.drop!==undefined){picked.splice(+d.drop,1);showPicked()}
   else if(d.seg!==undefined){history.replaceState(null,'','#reise-'+cur+(d.seg?'/'+d.seg:''));seg=d.seg;mapOn=false;render();scrollTo(0,0)}
   else if(d.row)rowDlg(d.row,d.i);
-  else if(d.cal)calDlg(d.cal);
+  else if(d.cal!==undefined)calDlg(d.cal);
   else if(d.scope!==undefined){scope=d.scope;shown=30;render()}
   else if(d.share!==undefined)shareDlg(d.share);
-  else if(d.pages){const r=R.find(x=>x.id===d.pages);if(r)open(tx('Seiten zu {a}',{a:r.titel}),`<div class="row">${linkBtns(pageList(r))}</div>`)}
+  else if(d.pages){const r=R.find(x=>x.id===d.pages);if(r)open(tx('Seiten zu {a}',{a:r.titel}),`<div class="row">${linkBtns(pageList(r))}</div>${safe(r.chat)?`<div class="row"><a class="btn" ${chatAttr(r.chat)}>${bubble}${tx('Im Chat verbessern')}</a></div>`:''}`)}
   else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip);
   else if(d.near){location.hash='fundgrube';locate()}
-  else if(d.unpack!==undefined||d.packfrom!==undefined){const r=R.find(x=>x.id===cur);if(!r)return;
-    if(d.unpack!==undefined){const p=r.packliste[+d.unpack];if(p)write(()=>store.removePack(r.id,p.t),tx('Entfernt'))}
-    else write(()=>store.addPack(r.id,d.packfrom?R.find(x=>x.id===d.packfrom).packliste.map(p=>p.t):GRUND),tx('Liste eingefügt'))}});
+  else if(d.packed!==undefined)packDlg(+d.packed);
+  else if(d.packbase!==undefined)write(()=>store.setAlways(GRUND,true),tx('Grundliste angelegt'));
+  else if(d.bought!==undefined||d.packfrom||d.packall!==undefined){const r=R.find(x=>x.id===cur);if(!r)return;
+    if(d.bought!==undefined){const p=packOf(r)[+d.bought];if(p)write(()=>store.packSet(r.id,p.t,{kaufen:false}),tx('Gekauft'))}
+    else if(d.packfrom)write(()=>store.addPack(r.id,R.find(x=>x.id===d.packfrom).packliste.filter(p=>!p.weg&&!IMMER.includes(p.t)).map(p=>p.t)),tx('Liste eingefügt'));
+    else write(()=>without(r).forEach(p=>store.packSet(r.id,p.t,{weg:false})),tx('Wieder auf der Liste'))}});
 
 /* ---------- Dialoge ---------- */
 function open(t,h){$('db').onchange=null;$('dt').textContent=t;$('db').innerHTML=h;if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0}
@@ -415,7 +452,7 @@ function setup(){const need=!store.status().token&&!loaded.r;document.body.class
 const langRow=()=>`<label style="margin-top:14px">${tx('Sprache')}<select id="lang"><option value="de" ${lang==='de'?'selected':''}>Deutsch</option><option value="en" ${lang==='en'?'selected':''}>English</option></select></label>`;
 $('db').addEventListener('change',e=>{if(e.target.id==='lang'){setLang(e.target.value);location.reload()}});
 $('set').onclick=()=>{if(guest)return open(tx('Einstellungen'),langRow());const s=store.status();
-  open(tx('Einstellungen'),`${langRow()}<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?tx('Alles abgeglichen.'):tx('Noch nicht verbunden.')))}</p><p class="soft">${s.lastSync?tx('Zuletzt ')+esc(new Date(s.lastSync).toLocaleString(LOC,{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${pl(s.open,'1 Änderung wartet auf Verbindung.','{n} Änderungen warten auf Verbindung.')}`:''}${gesichert?`<br>${tx('Zweite Sicherung außerhalb von GitHub: Stand {a}',{a:esc(fmt(gesichert))})}`:''}</p>
+  open(tx('Einstellungen'),`${appBtn()}${langRow()}<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?tx('Alles abgeglichen.'):tx('Noch nicht verbunden.')))}</p><p class="soft">${s.lastSync?tx('Zuletzt ')+esc(new Date(s.lastSync).toLocaleString(LOC,{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${pl(s.open,'1 Änderung wartet auf Verbindung.','{n} Änderungen warten auf Verbindung.')}`:''}${gesichert?`<br>${tx('Zweite Sicherung außerhalb von GitHub: Stand {a}',{a:esc(fmt(gesichert))})}`:''}</p>
   ${s.token?`<form id="uf"><label>${tx('Schlüssel gültig bis')}<input id="ubis" type="date" value="${esc(s.until)}"></label></form><label class="chk" style="margin-top:14px"><input type="checkbox" id="inapp" ${store.inApp(apple)?'checked':''}>${tx('Chats in der Claude-App öffnen')}</label><label class="chk" style="margin-top:14px"><input type="checkbox" id="net" ${store.online()?'checked':''}>${tx('Straßenkarte und Wetter laden')}</label><div class="row"><button class="main" id="now">${tx('Jetzt abgleichen')}</button></div><details><summary>${tx('Daten als Datei sichern')}</summary><div class="row"><button id="xjson">${tx('Alles als JSON')}</button><button id="xkml">${tx('Tipps als KML')}</button></div></details>${(n=>n?`<details><summary>Screenshots (${n})</summary><p class="soft">${tx('Alle Bilder löschen, die ausgelesenen Tipps bleiben erhalten.')}</p><div class="row"><button id="alldel">${tx('Alle Screenshots löschen')}</button></div></details>`:'')(new Set(O.flatMap(p=>p.bilder)).size)}<details id="dk"><summary>${tx('Schlüssel erneuern')}</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">${tx('Neuen Schlüssel anlegen')}</a>${tx(', nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.')}</p>${keyForm}</details><details><summary>${tx('Von diesem Gerät entfernen')}</summary><p class="soft">${tx('Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.')}${s.open?' '+tx('Noch nicht abgeglichene Änderungen gehen verloren.'):''}</p><div class="row"><button id="off">${tx('Entfernen')}</button></div></details>`:''}`);
   if(!s.token)return;
   $('now').onclick=async()=>{$('now').disabled=true;await store.sync();const n=store.status();if($('now'))$('set').onclick();toast(n.state==='ok'?tx('Abgeglichen'):n.message)};
@@ -433,12 +470,12 @@ function refresh(){if(guest)return;const d=store.snapshot(),s=store.status(),k=J
   const left=s.token&&s.until?until(s.until):null,soon=left!==null&&left<=21;
   $('set').classList.toggle('warn',s.state==='error'||soon||s.open>0&&s.state!=='busy');
   $('note').hidden=!soon;if(soon)$('note').textContent=left<0?tx('Der Zugangsschlüssel ist abgelaufen. Bitte unter Einstellungen erneuern.'):tx('Der Zugangsschlüssel läuft in {a} ab. Bitte unter Einstellungen erneuern.',{a:pl(left,'1 Tag','{n} Tagen')});
-  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;gesichert=d.gesichert;eingang=d.eingang;loaded={r:d.ready,o:d.ready};render()}
+  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;appChat=d.appChat;IMMER=d.immer;gesichert=d.gesichert;eingang=d.eingang;loaded={r:d.ready,o:d.ready};render()}
   if(!d.ready)$('sub').textContent=s.message||(s.token?tx('Wird geladen …'):tx('Alle Reisen und Tipps an einem Ort.'));
   setup()}
 store.onChange(refresh);
 translatePage();
-$('info').onclick=()=>open(guest?tx('Über diese Seite'):tx('So funktioniert die App'),INFO[lang].filter(x=>!guest||x.gast).filter(x=>guest||!x.nurGast).map((x,i)=>`<details class="info" ${i?'':'open'}><summary>${x.t}</summary>${x.h}</details>`).join(''));
+$('info').onclick=()=>open(guest?tx('Über diese Seite'):tx('So funktioniert die App'),INFO[lang].filter(x=>!guest||x.gast).filter(x=>guest||!x.nurGast).map((x,i)=>`<details class="info" ${i?'':'open'}><summary>${x.t}</summary>${x.h}</details>`).join('')+(guest?'':appBtn()));
 if(guest){document.body.classList.add('guest');
   // Ohne Manifest merkt sich „Zum Home-Bildschirm“ den Link mit den Tipps
   document.querySelector('link[rel=manifest]').remove();
