@@ -12,6 +12,7 @@ Private Übersicht über Reisen und Tipps als Web-App für iPhone und Laptop. Hi
 - `js/strassen.js`: Kacheln von OpenStreetMap, ab Zoomstufe 6, nur der sichtbare Ausschnitt
 - `js/wetter.js`: Vorhersage von Open-Meteo für den Reiseort
 - `js/kalender.js`: Kalenderdatei mit den ausgewählten Terminen
+- Packliste: „Immer dabei“ steht einmal in `einstellungen.packen.immer` der Datendatei und erscheint auf jeder kommenden eigenen Reise. An der Reise steht nur, was abweicht.
 - `js/store.js`: lokaler Speicher und Abgleich mit GitHub
 - `sw.js`: Offline-Speicher. Bei jeder Änderung `VERSION` erhöhen, sonst sehen Geräte die alte Fassung.
 

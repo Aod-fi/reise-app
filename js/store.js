@@ -35,6 +35,9 @@ function merge(field, now, was, next) {
     .concat(next.filter((x) => !have.has(key(x)) && !w.has(key(x))));
 }
 
+// Dinge, die auf jede Packliste gehören
+const always = (d) => { const l = d?.einstellungen?.packen?.immer; return [...new Set(Array.isArray(l) ? l.filter((t) => typeof t === 'string' && t) : [])]; };
+
 export function apply(data, op) {
   const [coll, id] = op.path.split('/');
   const c = (data[coll] ??= {});
@@ -55,6 +58,16 @@ export function apply(data, op) {
     }
   } else if (op.kind === 'pack') { // Packliste: Dinge ergänzen, Doppeltes auslassen
     if (c[id]) for (const t of op.items) if (!(c[id].packliste = rows(c[id].packliste)).some((x) => x.t === t)) c[id].packliste.push({ t, done: false });
+  } else if (op.kind === 'packset') { // ein Teil als eingepackt, nachkaufen oder weggelassen merken. „Immer dabei“ steht erst dann an der Reise, wenn etwas abweicht
+    if (c[id]) {
+      const l = c[id].packliste = rows(c[id].packliste);
+      let x = l.find((y) => y.t === op.t);
+      if (!x && (op.neu || always(data).includes(op.t))) l.push(x = { t: op.t, done: false });
+      if (x) { Object.assign(x, op.set); for (const k of ['kaufen', 'weg']) if (!x[k]) delete x[k]; }
+    }
+  } else if (op.kind === 'always') { // Grundliste, die auf jede Reise kommt
+    const l = always(data).filter((t) => op.on || !op.items.includes(t));
+    (c[id] ??= {}).immer = op.on ? [...new Set([...l, ...op.items])] : l;
   } else if (op.kind === 'unpack') {
     if (c[id]) c[id].packliste = rows(c[id].packliste).filter((x) => x.t !== op.t);
   } else if (c[id]) { // inzwischen gelöschte Einträge nicht wiederbeleben
@@ -79,7 +92,8 @@ const slug = (s) => String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/
 export const add = (coll, data) => push({ kind: 'add', path: `${coll}/${slug(data.titel || data.name)}-${crypto.randomUUID().slice(0, 4)}`, data });
 export const remove = (path) => push({ kind: 'delete', path });
 export const setTask = (id, t, done) => push({ kind: 'task', path: 'reisen/' + id, t, done });
-export const setPacked = (id, t, done) => push({ kind: 'task', path: 'reisen/' + id, f: 'packliste', t, done });
+export const packSet = (id, t, set, neu) => push({ kind: 'packset', path: 'reisen/' + id, t, set, ...(neu && { neu }) });
+export const setAlways = (items, on) => push({ kind: 'always', path: 'einstellungen/packen', items, on });
 export const addPack = (id, items) => push({ kind: 'pack', path: 'reisen/' + id, items });
 export const removePack = (id, t) => push({ kind: 'unpack', path: 'reisen/' + id, t });
 export const lineKey = (f, row) => LINE[f](row);
@@ -269,7 +283,7 @@ const trip = (id, d) => ({
   id, titel: txt(d.titel) || tx('Ohne Titel'), land: txt(d.land), von: date(d.von), bis: date(d.bis), status: STATUS.includes(d.status) ? d.status : 'idee',
   mit: txt(d.mit), kurz: txt(d.kurz), chat: txt(d.chat), fremd: d.fremd === true, radius: num(d.radius) || 40,
   aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis), zeit: txt(t.zeit) })),
-  packliste: rows(d.packliste).map((t) => ({ t: txt(t.t), done: t.done === true })),
+  packliste: rows(d.packliste).map((t) => ({ t: txt(t.t), done: t.done === true, kaufen: t.kaufen === true, weg: t.weg === true })),
   gebucht: rows(d.gebucht).map((g) => ({ datum: date(g.datum), zeit: txt(g.zeit), t: txt(g.t), info: txt(g.info) })),
   links: rows(d.links).map((l) => ({ t: txt(l.t), u: txt(l.u) })),
   punkte: rows(d.punkte).map((q) => (Array.isArray(q) ? { lat: q[0], lng: q[1] } : { lat: q.lat, lng: q.lng })).filter((q) => num(q.lat) !== null && num(q.lng) !== null),
@@ -286,7 +300,7 @@ const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d ==
 export const guestSpots = (a) => rows(a).map((d, i) => spot('gast-' + i, d));
 export function snapshot() {
   const d = current();
-  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: list(d.eingang, upload), chat: txt(d.einstellungen?.projekt?.chat), appChat: txt(d.einstellungen?.app?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
+  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: list(d.eingang, upload), chat: txt(d.einstellungen?.projekt?.chat), appChat: txt(d.einstellungen?.app?.chat), immer: always(d), gesichert: date(d.einstellungen?.sicherung?.am) };
 }
 export const raw = current; // unveränderter Datenbestand, damit eine Sicherung wieder eingespielt werden kann
 export const status = () => ({ state, message, lastSync, open: ops.length + waiting, shots: waiting, token: !!token, until: read(K.until, '') });
