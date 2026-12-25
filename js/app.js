@@ -131,7 +131,12 @@ const cut=(t,n)=>{t=t||'';return t.length>n?t.slice(0,t.lastIndexOf(' ',n))+' �
 /* Eigene Seiten einer Reise (GitHub Pages oder Claude), andere Links stehen nur in den Details */
 const own=u=>/^https:\/\/(aod-fi\.github\.io|claude\.ai\/artifact)\//i.test(u);
 const pageList=r=>r.links.filter(l=>safe(l.u)&&own(l.u));
-const linkBtns=l=>l.map(x=>`<a class="btn" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t||'Link')}</a>`).join('');
+/* OneDrive-Ordner: Am iPhone scheitert die Anmeldung auf der Webseite, dort öffnet der Knopf die OneDrive-App.
+   Die App springt nicht in den Ordner, deshalb steht der Weg dorthin darunter. */
+const ios=/iPhone|iPad/.test(navigator.userAgent)||/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
+const drivePath=u=>{try{const x=new URL(u);return x.hostname==='onedrive.live.com'?(x.searchParams.get('id')||'').split('/Documents/')[1]||'':''}catch{return''}};
+const linkBtns=l=>l.map(x=>`<a class="btn" ${ios&&drivePath(x.u)?'href="ms-onedrive://files"':`href="${esc(x.u)}" target="_blank" rel="noopener"`}>${esc(x.t||'Link')}</a>`).join('');
+const driveHint=l=>{const p=ios&&l.map(x=>drivePath(x.u)).find(Boolean);return p?`<p class="soft src">${esc(tx('In OneDrive: {a}',{a:p.split('/').join(' › ')}))}</p>`:''};
 /* Reisen ohne eigenen Thread führen in den Projekt-Chat */
 const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" ${chatAttr(r.chat)}>${tx('Chat öffnen')}</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">${tx('Im Projekt-Chat starten')}</a>`:'';
 /* Thread, in dem die App selbst verbessert wird. Die Adresse steht in den Daten, nicht hier. */
@@ -269,7 +274,7 @@ function renderTrip(){
   :seg==='packen'?packing(r)
   :seg==='tipps'?`<div class="list two">${groups.map(g=>`<h2 class="grp">${esc(tx(g[0]))}</h2>${g[1].map(card).join('')}`).join('')||'<p class="empty">'+tx('Noch keine Tipps in dieser Gegend.')+'</p>'}</div><p class="soft" style="margin-top:14px">${tx('Höchstens {n} km von den Orten dieser Reise oder ihr direkt zugeordnet.',{n:r.radius||40})}</p>${tips.length?`<div class="row"><button data-share="${esc(r.id)}">${tx('Tipps teilen')}</button></div>`:''}`
   :`<p><span class="st ${esc(s.k)}">${esc(s.t)}</span> <span class="soft">${esc([r.land,r.mit].filter(Boolean).join(', '))}</span></p><p style="margin-top:10px;max-width:70ch">${esc(r.kurz)}</p>
-  <div class="row">${chatBtn(r,'ink')}${linkBtns(r.links.filter(l=>safe(l.u)))}<button data-edit-trip="${esc(r.id)}">${tx('Bearbeiten')}</button>${tips.length?`<button data-share="${esc(r.id)}">${tx('Tipps teilen')}</button>`:''}</div>${bookings(r)}`;
+  <div class="row">${chatBtn(r,'ink')}${linkBtns(r.links.filter(l=>safe(l.u)))}<button data-edit-trip="${esc(r.id)}">${tx('Bearbeiten')}</button>${tips.length?`<button data-share="${esc(r.id)}">${tx('Tipps teilen')}</button>`:''}</div>${driveHint(r.links.filter(l=>safe(l.u)))}${bookings(r)}`;
   for(const x of draft)if($(x.id)){$(x.id).value=x.v;if(x.f)$(x.id).focus({preventScroll:true})}
   return tips}
 function render(){
