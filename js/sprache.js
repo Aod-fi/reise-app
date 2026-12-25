@@ -420,4 +420,6 @@ const EN = {
   'Vorhersage:': 'Forecast:',
   'Straßenkarte und Wetter laden': 'Load street map and weather',
   'Reise wählen': 'Choose trip',
+  'Gut zu wissen': 'Good to know',
+  'Gut zu wissen ({n})': 'Good to know ({n})',
 };

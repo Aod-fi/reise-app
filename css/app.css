@@ -115,3 +115,4 @@ body.guest :is(#tabs,#add,#f-st){display:none}body.guest{--tab:0px}
 .scope{display:flex;gap:6px;overflow-x:auto;margin:0 calc(50% - 50vw) 10px;padding:3px max(16px,calc(50vw - 50%));scrollbar-width:none}.scope button{flex:none;padding:6px 12px;font-size:15px}.scope small{font-weight:400}
 #wetter{margin-top:20px}.days{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.days div{display:grid;align-content:start;font-size:14.5px;line-height:1.4;border-top:1px solid var(--line);padding-top:7px}.days small{color:var(--soft);font-size:13px}.src{font-size:13px;margin-top:4px}
 #osm{position:absolute;right:0;bottom:0;background:#ffffffd9;color:#0b4d6b;font-size:12px;padding:2px 7px;border-radius:6px 0 0}
+.info h3,.info h3 button{white-space:normal}.info h3 button{text-align:left}

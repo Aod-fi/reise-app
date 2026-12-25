@@ -44,6 +44,11 @@ const has=p=>typeof p.lat==='number'&&typeof p.lng==='number';
 /* Punkte liegen in der Datenbank als [{lat,lng}], ältere Einträge auch als [lat,lng] */
 const pts=r=>(Array.isArray(r.punkte)?r.punkte:[]).map(p=>Array.isArray(p)?p:[p.lat,p.lng]).filter(p=>p.every(n=>typeof n==='number'));
 const fits=(r,p)=>p.reise===r.id||(has(p)&&pts(r).some(q=>km(q[0],q[1],p.lat,p.lng)<=(r.radius||40)));
+/* Allgemeines und Reiseplanung (Art „Reiseinfo“) steht unter „Gut zu wissen“, nicht bei den Tipps. In geteilten Links bleibt es in der Liste. */
+const isInfo=p=>!guest&&p.art==='Reiseinfo';
+const tipList=()=>O.filter(p=>!isInfo(p));
+/* Zu einer Reise gehört, was ihr zugeordnet ist, danach Allgemeines zum selben Land */
+const infosOf=r=>O.filter(p=>isInfo(p)&&(p.reise===r.id||!p.reise&&p.land&&r.land.split(/,\s*/).includes(p.land))).sort((a,b)=>(b.reise?1:0)-(a.reise?1:0)||a.name.localeCompare(b.name,'de'));
 const dist=p=>me&&has(p)?km(me.lat,me.lng,p.lat,p.lng):Infinity;
 const far=d=>d<.095?Math.max(10,Math.round(d*100)*10)+' m':d<1?Math.round(d*20)*50+' m':d.toLocaleString(LOC,{maximumFractionDigits:d<10?1:0})+' km';
 const mapsUrl=p=>safe(p.maps)||'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(has(p)&&!p.name?p.lat+','+p.lng:[p.name,p.ort,p.land].filter(Boolean).join(', '));
@@ -170,24 +175,26 @@ function renderTrips(){
   const act=R.filter(r=>state(r).k!=='past').sort(byDate),old=R.filter(r=>state(r).k==='past').sort((a,b)=>byDate(b,a));
   $('next').innerHTML=loading('r')||act.map(tripRow).join('')||'<p class="empty">'+tx('Noch keine Reise geplant. Mit „Neu“ legst du die erste an.')+'</p>';
   $('past').innerHTML=old.filter(r=>r.von).concat(old.filter(r=>!r.von)).map(tripRow).join('')||'<p class="empty">'+tx('Noch keine.')+'</p>';
-  $('pastn').textContent=tx('Vergangene Reisen ({n})',{n:old.length})}
+  $('pastn').textContent=tx('Vergangene Reisen ({n})',{n:old.length});
+  const I=O.filter(p=>isInfo(p)&&!R.some(r=>r.id===p.reise)).sort((a,b)=>(a.land||'').localeCompare(b.land||'','de')||a.name.localeCompare(b.name,'de'));$('infos').hidden=!I.length;$('infon').textContent=tx('Gut zu wissen ({n})',{n:I.length});$('infol').innerHTML=I.map(infoRow).join('')}
 function head(){if(!loaded.r)return;const r=view==='reise'&&R.find(x=>x.id===cur),n=R.filter(x=>state(x).k!=='past').length;
-  const [t,s]=r?[r.titel,span(r)]:guest?[guest.titel,pl(O.length,'1 Tipp','{n} Tipps')]:view==='heute'?[tx('Heute'),today().toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'})]:view==='fundgrube'?[tx('Tipps'),tx('{n} gespeichert',{n:O.length})]:view==='reisen'?[tx('Reisen'),tx('{n} geplant',{n})]:[tx('Reise'),tx('Nicht gefunden')];
+  const [t,s]=r?[r.titel,span(r)]:guest?[guest.titel,pl(O.length,'1 Tipp','{n} Tipps')]:view==='heute'?[tx('Heute'),today().toLocaleDateString(LOC,{weekday:'long',day:'numeric',month:'long'})]:view==='fundgrube'?[tx('Tipps'),tx('{n} gespeichert',{n:tipList().length})]:view==='reisen'?[tx('Reisen'),tx('{n} geplant',{n})]:[tx('Reise'),tx('Nicht gefunden')];
   $('big').textContent=t;$('sub').textContent=s}
-const tipTrips=()=>R.filter(r=>state(r).k!=='past'&&O.some(p=>fits(r,p))).sort(byDate);
+const tipTrips=()=>R.filter(r=>state(r).k!=='past'&&tipList().some(p=>fits(r,p))).sort(byDate);
 const scopeTrip=()=>guest?null:scope===null?tipTrips().find(r=>!r.fremd&&r.von)||null:R.find(r=>r.id===scope)||null;
 function filtered(){const trip=scopeTrip();const q=$('f-q').value.trim().toLowerCase(),l=$('f-land').value,o=$('f-ort').value,a=$('f-art').value,s=$('f-st').value;
-  return O.filter(p=>(!trip||fits(trip,p))&&(!l||p.land===l)&&(!o||p.ort===o)&&(!a||p.art===a)&&(!s||(s==='fav'?p.fav:s==='neu'?p.pruefen:p.status===s))&&(!q||[p.name,p.ort,p.land,p.art,p.info,p.notiz,p.quelle].join(' ').toLowerCase().includes(q)))
+  return O.filter(p=>(s==='neu'||!isInfo(p))&&(!trip||fits(trip,p))&&(!l||p.land===l)&&(!o||p.ort===o)&&(!a||p.art===a)&&(!s||(s==='fav'?p.fav:s==='neu'?p.pruefen:p.status===s))&&(!q||[p.name,p.ort,p.land,p.art,p.info,p.notiz,p.quelle].join(' ').toLowerCase().includes(q)))
    .sort((x,y)=>(near&&me?(dist(x)-dist(y)||0):0)||(y.erfasst||'').localeCompare(x.erfasst||'')||(y.fav?1:0)-(x.fav?1:0)||(x.name||'').localeCompare(y.name||'','de'))}
 function opts(id,all,vals){const e=$(id),v=e.value,h=`<option value="">${all}</option>`+vals.map(x=>Array.isArray(x)?`<option value="${esc(x[0])}">${esc(x[1])}</option>`:`<option>${esc(x)}</option>`).join('');if(e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h;e.value=v;if(e.selectedIndex<0)e.value=''}}
 const statusOpts=()=>opts('f-st',tx('Jeder Status'),[['neu',tx('Neu ausgelesen')],['fav',tx('Favoriten')],...STATI.map(s=>[s,tx(s)])]);
 function card(p){return `<article class="line"><div class="m"><h3><button data-place="${esc(p.id)}">${p.fav?`<span class="fav" title="${tx('Favorit')}">★</span> `:''}${esc(p.name)}</button></h3><p>${near&&me&&has(p)?`<b>${esc(far(dist(p)))}</b>, `:''}${esc([tx(p.art),p.ort||p.land,p.status!=='gemerkt'?tx(p.status):'',p.ergaenzen?tx('Claude ergänzt noch'):''].filter(Boolean).join(', '))}</p>${(p.pruefen||guest)&&p.info?`<p class="txt">${esc(p.info)}</p>`:''}</div>${ortlos(p)?'':`<a class="btn x" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener" aria-label="${esc(tx('{a} in Google Maps öffnen',{a:p.name}))}">${pin}</a>`}</article>`}
+const infoRow=p=>`<article class="line info"><div class="m"><h3><button data-place="${esc(p.id)}">${esc(p.name)}</button></h3><p>${esc(cut(p.info,90))}</p></div></article>`;
 function renderPlaces(){
-  const u=(f,l=O)=>[...new Set(l.map(p=>p[f]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
-  opts('f-land',tx('Alle Länder'),u('land'));const l=$('f-land').value;opts('f-ort',tx('Alle Orte'),u('ort',l?O.filter(p=>p.land===l):O));opts('f-art',tx('Alle Arten'),u('art').map(a=>[a,tx(a)]));statusOpts();
+  const T=tipList(),u=(f,l=T)=>[...new Set(l.map(p=>p[f]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
+  opts('f-land',tx('Alle Länder'),u('land'));const l=$('f-land').value;opts('f-ort',tx('Alle Orte'),u('ort',l?T.filter(p=>p.land===l):T));opts('f-art',tx('Alle Arten'),u('art').map(a=>[a,tx(a)]));statusOpts();
   const st=scopeTrip(),tt=guest?[]:tipTrips();$('scope').hidden=view!=='fundgrube'||!tt.length;
-  $('scope').innerHTML=[['',tx('Alle'),O.length],...tt.map(r=>[r.id,r.titel,O.filter(p=>fits(r,p)).length])].map(x=>`<button data-scope="${esc(x[0])}" aria-pressed="${(st?st.id:'')===x[0]}">${esc(x[1])} <small>${x[2]}</small></button>`).join('');
-  const f=filtered();$('fcount').textContent=f.length===O.length?'':tx('{a} von {b} Tipps',{a:f.length,b:O.length});$('fcount').hidden=f.length===O.length;$('tshare').hidden=!!guest||!f.length;
+  $('scope').innerHTML=[['',tx('Alle'),T.length],...tt.map(r=>[r.id,r.titel,T.filter(p=>fits(r,p)).length])].map(x=>`<button data-scope="${esc(x[0])}" aria-pressed="${(st?st.id:'')===x[0]}">${esc(x[1])} <small>${x[2]}</small></button>`).join('');
+  const f=filtered();$('fcount').textContent=f.length===T.length?'':tx('{a} von {b} Tipps',{a:f.length,b:T.length});$('fcount').hidden=$('f-st').value==='neu'||f.length===T.length;$('tshare').hidden=!!guest||!f.length;
   const w=eingang.length+store.status().shots;$('wartet').hidden=!w;$('wartet').innerHTML=(pl(w,'1 Upload mit Screenshots wartet auf die Auswertung durch Claude.','{n} Uploads mit Screenshots warten auf die Auswertung durch Claude.'))+(eingang.length?' <button class="lnk" id="uploads">'+tx('Ansehen')+'</button>':'');
   const nw=O.filter(p=>p.pruefen),isNew=$('f-st').value==='neu',msg=`${pl(nw.length,'1 neuer Tipp ausgelesen.','{n} neue Tipps ausgelesen.')} <a href="#neu">${nw.length===1?tx('Ansehen'):tx('Alle ansehen')}</a>`;
   $('h-neu').hidden=!nw.length;$('t-neu').hidden=!nw.length||isNew;$('h-neu').innerHTML=$('t-neu').innerHTML=msg;$('neubar').hidden=!isNew||!nw.length;$('seendel').hidden=!nw.some(p=>p.bilder.length);if(!$('seendel').dataset.sure)$('seendel').textContent=tx('Gesehen, Screenshots löschen');
@@ -235,7 +242,7 @@ const GRUND=['Reisepass oder Ausweis','Kreditkarte und Bargeld','Krankenversiche
 const packOf=r=>{const base=r.fremd||state(r).k==='past'?[]:IMMER;
   return [...base.map(t=>({t,done:false,...r.packliste.find(p=>p.t===t),immer:true})),...r.packliste.filter(p=>!base.includes(p.t))].filter(p=>!p.weg)};
 const without=r=>r.packliste.filter(p=>p.weg&&IMMER.includes(p.t));
-let packOpen=false;
+let packOpen=false,infoOpen=false;
 function packing(r){const L=packOf(r).map((p,i)=>({...p,i})),n=L.filter(p=>p.done).length,off=without(r).length,own=r.packliste.some(p=>!p.weg&&!IMMER.includes(p.t));
   const from=own?[]:R.filter(x=>x.id!==r.id&&x.packliste.some(p=>!p.weg&&!IMMER.includes(p.t))).sort((a,b)=>byDate(b,a)).slice(0,3);
   const li=p=>`<li><input type="checkbox" id="k-${p.i}" data-pack="${p.i}" ${p.done?'checked':''}><label for="k-${p.i}" style="font-weight:400;display:block" class="${p.done?'done':''}">${esc(p.t)}</label>${p.kaufen?`<button data-bought="${p.i}" aria-label="${esc(tx('{a} ist gekauft',{a:p.t}))}">${tx('Gekauft')}</button>`:'<span></span>'}<button class="ed" data-packed="${p.i}" aria-label="${esc(tx('{a} bearbeiten',{a:p.t}))}">${penSvg}</button></li>`;
@@ -254,7 +261,7 @@ function packDlg(i){const r=R.find(x=>x.id===cur),p=r&&packOf(r)[i];if(!p)return
       // Aus der Grundliste genommen bleibt das Teil auf dieser Reise stehen
       if(v['q-immer']!==!!p.immer){store.packSet(r.id,p.t,d,true);store.setAlways([p.t],v['q-immer'])}else if('kaufen' in d)store.packSet(r.id,p.t,d)},tx('Gespeichert')))$('dlg').close()});
   $('qweg').onclick=async()=>{if(await write(()=>p.immer?store.packSet(r.id,p.t,{weg:true,done:false,kaufen:false}):store.removePack(r.id,p.t),p.immer?tx('Diesmal weggelassen'):tx('Entfernt')))$('dlg').close()}}
-document.addEventListener('toggle',e=>{if(e.target.id==='packedl')packOpen=e.target.open},true);
+document.addEventListener('toggle',e=>{if(e.target.id==='packedl')packOpen=e.target.open;if(e.target.id==='infod')infoOpen=e.target.open},true);
 document.addEventListener('submit',async e=>{if(e.target.id!=='tform')return;e.preventDefault();const t=$('tnew').value.trim(),bis=$('tbis').value,r=R.find(x=>x.id===cur);if(!t||!r)return;
   if(r.aufgaben.some(x=>x.t===t)){toast(tx('Diese Aufgabe gibt es schon'));return}
   $('tnew').value=$('tbis').value='';if(!await write(()=>store.setRow(r.id,'aufgaben',null,{t,done:false,bis}),tx('Hinzugefügt'))){$('tnew').value=t;$('tbis').value=bis}});
@@ -264,9 +271,9 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='pform')return;e.p
 function renderTrip(){
   const r=R.find(x=>x.id===cur),v=$('v-reise');
   if(!r){$('segs').innerHTML='';v.innerHTML=loading('r')||`<p class="empty">${tx('Diese Reise gibt es nicht mehr.')} <a href="#reisen">${tx('Zu allen Reisen')}</a></p>`;return[]}
-  const s=state(r),tips=O.filter(p=>fits(r,p)).sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)||a.name.localeCompare(b.name,'de')),T=r.aufgaben||[];
+  const s=state(r),tips=tipList().filter(p=>fits(r,p)).sort((a,b)=>(b.fav?1:0)-(a.fav?1:0)||a.name.localeCompare(b.name,'de')),T=r.aufgaben||[];
   const groups=ARTEN.concat([...new Set(tips.map(p=>p.art))].filter(a=>!ARTEN.includes(a))).map(a=>[a,tips.filter(p=>p.art===a)]).filter(g=>g[1].length);
-  const open=T.filter(t=>!t.done).length,P=packOf(r);
+  const open=T.filter(t=>!t.done).length,P=packOf(r),infos=infosOf(r);
   $('segs').innerHTML=[['',tx('Überblick'),''],['aufgaben',tx('Aufgaben'),open||''],['packen',tx('Packen'),P.filter(p=>!p.done).length||''],['tipps',tx('Tipps'),tips.length||'']].map(x=>`<button data-seg="${x[0]}" aria-pressed="${seg===x[0]}">${x[1]}${x[2]!==''?` <small>${x[2]}</small>`:''}</button>`).join('');
   // Angefangenes nicht verlieren, wenn der Abgleich die Ansicht neu aufbaut
   const draft=[...v.querySelectorAll('.addrow input')].map(e=>({id:e.id,v:e.value,f:document.activeElement===e}));
@@ -274,7 +281,7 @@ function renderTrip(){
   :seg==='packen'?packing(r)
   :seg==='tipps'?`<div class="list two">${groups.map(g=>`<h2 class="grp">${esc(tx(g[0]))}</h2>${g[1].map(card).join('')}`).join('')||'<p class="empty">'+tx('Noch keine Tipps in dieser Gegend.')+'</p>'}</div><p class="soft" style="margin-top:14px">${tx('Höchstens {n} km von den Orten dieser Reise oder ihr direkt zugeordnet.',{n:r.radius||40})}</p>${tips.length?`<div class="row"><button data-share="${esc(r.id)}">${tx('Tipps teilen')}</button></div>`:''}`
   :`<p><span class="st ${esc(s.k)}">${esc(s.t)}</span> <span class="soft">${esc([r.land,r.mit].filter(Boolean).join(', '))}</span></p><p style="margin-top:10px;max-width:70ch">${esc(r.kurz)}</p>
-  <div class="row">${chatBtn(r,'ink')}${linkBtns(r.links.filter(l=>safe(l.u)))}<button data-edit-trip="${esc(r.id)}">${tx('Bearbeiten')}</button>${tips.length?`<button data-share="${esc(r.id)}">${tx('Tipps teilen')}</button>`:''}</div>${driveHint(r.links.filter(l=>safe(l.u)))}${bookings(r)}`;
+  <div class="row">${chatBtn(r,'ink')}${linkBtns(r.links.filter(l=>safe(l.u)))}<button data-edit-trip="${esc(r.id)}">${tx('Bearbeiten')}</button>${tips.length?`<button data-share="${esc(r.id)}">${tx('Tipps teilen')}</button>`:''}</div>${driveHint(r.links.filter(l=>safe(l.u)))}${bookings(r)}${infos.length?`<details id="infod" class="fold" ${infoOpen?'open':''}><summary>${tx('Gut zu wissen')} <small>${infos.length}</small></summary><div class="list">${infos.map(infoRow).join('')}</div></details>`:''}`;
   for(const x of draft)if($(x.id)){$(x.id).value=x.v;if(x.f)$(x.id).focus({preventScroll:true})}
   return tips}
 function render(){
@@ -336,7 +343,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
 function open(t,h){$('db').onchange=null;$('dt').textContent=t;$('db').innerHTML=h;if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0}
 $('dx').onclick=()=>$('dlg').close();
 function placeDlg(id){const p=O.find(x=>x.id===id);if(!p)return;const src=safe(p.quelleUrl),r=R.find(x=>x.id===p.reise);
-  open(p.name,`<p class="soft">${esc([tx(p.art),p.ort,p.land,guest?'':tx(p.status)].filter(Boolean).join(', '))}</p>${p.notiz?`<p class="note" style="margin-top:10px">${esc(p.notiz)}</p>`:''}<p style="margin-top:10px;white-space:pre-line">${esc(p.info)}</p><p class="soft" style="margin-top:10px">${p.quelle?tx('Quelle: ')+(src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle))+'<br>':''}${r?tx('Reise: ')+esc(r.titel)+'<br>':''}${guest?'':esc(tx('Erfasst am {a}',{a:fmt(p.erfasst)||tx('unbekannt')}))}</p>${guest?'':`<div class="row"><button id="qfav" aria-pressed="${p.fav}">${p.fav?'★':'☆'} ${tx('Favorit')}</button><button id="qda" aria-pressed="${p.status==='war da'}">${p.status==='war da'?'✓ ':''}${tx('War da')}</button></div>`}<div class="row">${ortlos(p)?'':`<a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a>`}${p.bilder.length?`<button id="orig">${pl(p.bilder.length,'Screenshot ansehen','Screenshots ansehen')}</button><button id="origdel">${pl(p.bilder.length,'Screenshot löschen','Screenshots löschen')}</button>`:''}${p.pruefen?'<button class="ink" id="passt">'+tx('Gesehen')+'</button>':''}${guest?'':`<button data-edit-place="${esc(id)}">${tx('Bearbeiten')}</button>`}</div>`);
+  open(p.name,`<p class="soft">${esc([tx(p.art),p.ort,p.land,guest||isInfo(p)?'':tx(p.status)].filter(Boolean).join(', '))}</p>${p.notiz?`<p class="note" style="margin-top:10px">${esc(p.notiz)}</p>`:''}<p style="margin-top:10px;white-space:pre-line">${esc(p.info)}</p><p class="soft" style="margin-top:10px">${p.quelle?tx('Quelle: ')+(src?`<a href="${esc(src)}" target="_blank" rel="noopener">${esc(p.quelle)}</a>`:esc(p.quelle))+'<br>':''}${r?tx('Reise: ')+esc(r.titel)+'<br>':''}${guest?'':esc(tx('Erfasst am {a}',{a:fmt(p.erfasst)||tx('unbekannt')}))}</p>${guest||isInfo(p)?'':`<div class="row"><button id="qfav" aria-pressed="${p.fav}">${p.fav?'★':'☆'} ${tx('Favorit')}</button><button id="qda" aria-pressed="${p.status==='war da'}">${p.status==='war da'?'✓ ':''}${tx('War da')}</button></div>`}<div class="row">${ortlos(p)?'':`<a class="btn" href="${esc(mapsUrl(p))}" target="_blank" rel="noopener">Google Maps</a>`}${p.bilder.length?`<button id="orig">${pl(p.bilder.length,'Screenshot ansehen','Screenshots ansehen')}</button><button id="origdel">${pl(p.bilder.length,'Screenshot löschen','Screenshots löschen')}</button>`:''}${p.pruefen?'<button class="ink" id="passt">'+tx('Gesehen')+'</button>':''}${guest?'':`<button data-edit-place="${esc(id)}">${tx('Bearbeiten')}</button>`}</div>`);
   if($('qfav')){const quick=(d,ok)=>write(()=>store.update('orte/'+id,d,p),ok).then(y=>{if(y)placeDlg(id)});
     $('qfav').onclick=()=>quick({fav:!p.fav},p.fav?tx('Kein Favorit mehr'):tx('Als Favorit gemerkt'));$('qda').onclick=()=>quick({status:p.status==='war da'?'gemerkt':'war da'},tx('Gemerkt'))}
   if($('passt'))$('passt').onclick=async()=>{if(await write(()=>store.setSeen([id]),tx('Als gesehen markiert')))$('dlg').close()};
@@ -416,7 +423,7 @@ $('add').onclick=()=>view==='reisen'?tripForm():quickForm();
 
 /* ---------- Teilen ---------- */
 /* Der Link enthält die Tipps selbst, hinter dem #. Dieser Teil geht nie an einen Server. Was hineinkommt, bestimmt teilen.js. */
-function shareDlg(id){const r=id&&R.find(x=>x.id===id),list=(r?O.filter(p=>fits(r,p)):filtered()).slice().sort((a,b)=>a.name.localeCompare(b.name,'de')),who=people(R.map(x=>x.mit),O.flatMap(p=>[p.ort,p.land]));
+function shareDlg(id){const r=id&&R.find(x=>x.id===id),list=(r?tipList().filter(p=>fits(r,p)):filtered().filter(p=>!isInfo(p))).slice().sort((a,b)=>a.name.localeCompare(b.name,'de')),who=people(R.map(x=>x.mit),O.flatMap(p=>[p.ort,p.land]));
   const items=list.map(p=>({p,info:clean(p.info,who),on:!(p.art==='Hotel'||p.art==='Reiseinfo'||p.status==='eher nicht'||tellsPlans(p,who))}));
   const one=k=>{const v=[...new Set(list.map(p=>p[k]).filter(Boolean))];return v.length===1?v[0]:''};
   open(tx('Tipps teilen'),`<p class="note" style="margin-top:12px">${tx('Deine Freunde sehen Name, Art, Ort, Beschreibung und Karte. Zeiträume, Buchungen, Aufgaben, Notizen und Mitreisende sind nicht dabei.')}</p>
