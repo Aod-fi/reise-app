@@ -75,6 +75,7 @@ const EN = {
   'Seiten zu {a}': 'Pages for {a}',
   'Thread zu {a} öffnen': 'Open thread for {a}',
   'Chat öffnen': 'Open chat',
+  'In OneDrive: {a}': 'In OneDrive: {a}',
   'Im Projekt-Chat starten': 'Start in project chat',
   'Wird geladen …': 'Loading …',
   'Überfällig': 'Overdue',
