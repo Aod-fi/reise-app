@@ -13,7 +13,7 @@ const safe=u=>/^https:\/\//.test(u||'')?u:'';
 const ARTEN=['Restaurant','Café','Bar','Hotel','Strand','Natur','Aktivität','Sehenswert','Aussicht','Einkaufen','Route','Reiseinfo','Sonstiges'];
 const STATI=['gemerkt','war da','eher nicht'];
 const RST=[['idee',tx('Idee')],['planung',tx('In Planung')],['gebucht',tx('Gebucht')],['vorbei',tx('Vorbei')]];
-let R=[],O=[],eingang=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',gesichert='';
+let R=[],O=[],eingang=[],loaded={r:false,o:false},shown=30,view='heute',seg='',mapOn=false,cur='',projekt='',appChat='',gesichert='';
 /* Eigener Standort: nur im Arbeitsspeicher, wird nie gespeichert oder verschickt */
 let me=null,near=false,filtOpen=false;
 /* Tipps einer Reise, null: die laufende oder nächste Reise, '': alle */
@@ -134,8 +134,10 @@ const pageList=r=>r.links.filter(l=>safe(l.u)&&own(l.u));
 const linkBtns=l=>l.map(x=>`<a class="btn" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.t||'Link')}</a>`).join('');
 /* Reisen ohne eigenen Thread führen in den Projekt-Chat */
 const chatBtn=(r,c)=>safe(r.chat)?`<a class="btn ${c}" ${chatAttr(r.chat)}>${tx('Chat öffnen')}</a>`:safe(projekt)&&c?`<a class="btn" href="${esc(projekt)}" target="_blank" rel="noopener">${tx('Im Projekt-Chat starten')}</a>`:'';
+/* Thread, in dem die App selbst verbessert wird. Die Adresse steht in den Daten, nicht hier. */
+const appBtn=()=>safe(appChat)?`<div class="row"><a class="btn" ${chatAttr(appChat)}>${bubble}${tx('Diese App verbessern')}</a></div>`:'';
 const loading=k=>!loaded[k]?'<p class="empty">'+tx('Wird geladen …')+'</p>':'';
-function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(!t.done&&n<0?tx('Überfällig'):!t.done&&n<2?rel(n):fmt(t.bis))}</b>`:withTrip?'':'<b></b>'}${withTrip?'':pencil('aufgaben',i,t.t)}</li>`}
+function taskLi(r,t,i,withTrip){const n=until(t.bis);return `<li><input type="checkbox" id="${withTrip?'a':'t'}-${esc(r.id)}-${i}" data-task="${esc(r.id)}" data-i="${i}" ${t.done?'checked':''} ><label for="${withTrip?'a':'t'}-${esc(r.id)}-${i}" style="font-weight:400;display:block" class="${t.done?'done':''}">${esc(t.t)}${withTrip?`<br><span class="soft">${esc(r.titel)}</span>`:''}</label>${t.bis?`<b class="${!t.done&&n<=7?'late':''}">${esc(!t.done&&n<0?tx('Überfällig'):!t.done&&n<2?rel(n):fmt(t.bis))}${t.zeit?`<small>${esc(tx('{a} Uhr',{a:t.zeit}))}</small>`:''}</b>`:withTrip?'':'<b></b>'}${withTrip?'':pencil('aufgaben',i,t.t)}</li>`}
 const pencil=(f,i,t)=>`<button class="ed" data-row="${f}" data-i="${i}" aria-label="${esc(tx('{a} bearbeiten',{a:t}))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg></button>`;
 /* Heute: die nächsten Termine aller eigenen Reisen. Heutiges bleibt den ganzen Tag stehen, weil Uhrzeiten Ortszeiten sind. */
 /* Wetter am Ort der laufenden Reise, sonst für die ersten Tage der nächsten, sobald die Vorhersage so weit reicht */
@@ -192,21 +194,30 @@ const when=g=>(g.datum||'9999')+(g.zeit||'99');
 /* Gebuchtes: nur was man unterwegs nachsieht, nie Buchungsnummern oder Türcodes */
 const bookings=r=>{const g=r.gebucht.map((x,i)=>[x,i]).sort((a,b)=>when(a[0]).localeCompare(when(b[0])));
   return `<h2 class="sec">${tx('Gebucht')}</h2>${g.length?`<ul class="book">${g.map(([x,i])=>`<li><b>${esc(fmt(x.datum,{day:'numeric',month:'short'})||tx('Offen'))}${x.zeit?`<small>${esc(tx('{a} Uhr',{a:x.zeit}))}</small>`:''}</b><div><h3>${esc(x.t)}</h3>${x.info?`<p class="soft">${esc(x.info)}</p>`:''}</div>${pencil('gebucht',i,x.t)}</li>`).join('')}</ul>`:''}<div class="row"><button data-row="gebucht">${tx('Buchung eintragen')}</button>${calItems(r).length?`<button data-cal="${esc(r.id)}">${tx('In den Kalender')}</button>`:''}</div>`};
-/* Kalender: die Reise selbst, kommende Buchungen und offene Fristen */
+/* Kalender: die Reise selbst, kommende Buchungen und offene Fristen. f und row: Eintrag, aus dem der Termin stammt */
 const calItems=r=>[...(r.von&&until(r.bis||r.von)>=0?[{id:r.id,titel:r.titel,von:r.von,bis:r.bis&&r.bis>=r.von?r.bis:r.von}]:[]),
-  ...r.gebucht.filter(g=>g.datum&&until(g.datum)>=0).map(g=>({id:[r.id,g.datum,g.zeit,g.t].join('|'),titel:g.t,info:[g.info,r.titel].filter(Boolean).join('\n'),von:g.datum,zeit:g.zeit,erinnern:true})),
-  ...r.aufgaben.filter(t=>t.bis&&!t.done&&until(t.bis)>=0).map(t=>({id:[r.id,'frist',t.t].join('|'),titel:tx('Frist: {a}',{a:t.t}),info:r.titel,von:t.bis,erinnern:true}))];
-function calDlg(id){const r=R.find(x=>x.id===id);if(!r)return;const L=calItems(r);
-  open(tx('In den Kalender'),`<ul class="book">${L.map(x=>`<li><b>${esc(fmt(x.von,{day:'numeric',month:'short'}))}${x.zeit?`<small>${esc(tx('{a} Uhr',{a:x.zeit}))}</small>`:''}</b><div>${esc(x.titel)}</div></li>`).join('')}</ul><p class="soft" style="margin-top:12px">${tx('Mit Uhrzeit erinnert dich der Kalender einen Tag und drei Stunden vorher, sonst am Vortag um 9 Uhr. Spätere Änderungen in der App kommen nicht von allein in den Kalender.')}</p><p class="soft" style="margin-top:8px">${tx('Auf dem iPhone: Wähle im Menü „Kalender“. Fehlt das, tippe auf „In Dateien sichern“ und öffne die Datei dort.')}</p><div class="row"><button class="main" id="cgo">${tx('Kalenderdatei erstellen')}</button></div>`);
-  $('cgo').onclick=()=>save('reise-'+r.id+'.ics',ics(L))}
+  ...[...r.gebucht.filter(g=>g.datum&&until(g.datum)>=0).map(g=>({id:[r.id,g.datum,g.zeit,g.t].join('|'),titel:g.t,info:[g.info,r.titel].filter(Boolean).join('\n'),von:g.datum,zeit:g.zeit,erinnern:true,f:'gebucht',row:g})),
+  ...r.aufgaben.filter(t=>t.bis&&!t.done&&until(t.bis)>=0).map(t=>({id:[r.id,'frist',t.t].join('|'),titel:tx('Frist: {a}',{a:t.t}),info:r.titel,von:t.bis,zeit:t.zeit,erinnern:true,f:'aufgaben',row:t}))].sort((a,b)=>(a.von+(a.zeit||'99')).localeCompare(b.von+(b.zeit||'99')))];
+/* Jeder Termin einzeln wählbar, only: nur diesen vorab ankreuzen. Fehlt eine Uhrzeit, lässt sie sich hier ergänzen und steht danach auch in der Reise. */
+function calDlg(id,only){const r=R.find(x=>x.id===id);if(!r)return;const L=calItems(r),short={day:'numeric',month:'short'};
+  open(tx('In den Kalender'),`<p class="soft" style="margin-top:12px">${tx('Wähle aus, was in deinen Kalender soll. Jeder Eintrag wird ein eigener Termin.')}</p><div class="row"><button id="call">${tx('Alle')}</button><button id="cnone">${tx('Keine')}</button></div>
+  <ul class="todo cal">${L.map((x,i)=>`<li><input type="checkbox" id="c-${i}" data-c="${i}" ${x.id===only?'checked':''}><label for="c-${i}">${esc(x.titel)}<br><span class="soft">${esc(x.bis&&x.bis!==x.von?tx('{a} bis {b}',{a:fmt(x.von,short),b:fmt(x.bis,short)}):fmt(x.von,short))}, ${esc(x.zeit?tx('{a} Uhr',{a:x.zeit}):tx('ganztägig'))}</span></label>${x.row&&!x.zeit?`<label class="tm">${tx('Uhrzeit')}<input type="time" id="cz-${i}"></label>`:''}</li>`).join('')}</ul>
+  <div class="row"><button class="main" id="cgo"></button></div><p class="soft" style="margin-top:12px">${tx('Mit Uhrzeit erinnert dich der Kalender einen Tag und drei Stunden vorher, sonst am Vortag um 9 Uhr. Spätere Änderungen in der App kommen nicht von allein in den Kalender.')}</p><p class="soft" style="margin-top:8px">${tx('Auf dem iPhone: Wähle im Menü „Kalender“. Fehlt das, tippe auf „In Dateien sichern“ und öffne die Datei dort.')}</p>`);
+  const boxes=[...$('db').querySelectorAll('[data-c]')],count=()=>{const n=boxes.filter(b=>b.checked).length;$('cgo').disabled=!n;$('cgo').textContent=n?pl(n,'1 Termin übernehmen','{n} Termine übernehmen'):tx('Noch nichts ausgewählt')},all=v=>{boxes.forEach(b=>b.checked=v);count()};
+  $('db').onchange=count;$('call').onclick=()=>all(true);$('cnone').onclick=()=>all(false);count();
+  $('cgo').onclick=async()=>{const pick=L.map((x,i)=>({...x,neu:$('cz-'+i)?.value||''})).filter((x,i)=>boxes[i].checked),neu=pick.filter(x=>x.neu);
+    if(neu.length&&!await write(()=>neu.forEach(x=>store.setRow(r.id,x.f,x.row,{...x.row,zeit:x.neu})),tx('Uhrzeit gespeichert')))return;
+    $('dlg').close();save('reise-'+r.id+'.ics',ics(pick.map(x=>x.neu?{...x,zeit:x.neu}:x)))}}
 /* Eine Aufgabe oder Buchung anlegen, ändern, löschen */
 function rowDlg(f,i){const r=R.find(x=>x.id===cur);if(!r)return;const old=i===undefined?null:r[f][+i],x=old||{},task=f==='aufgaben';if(i!==undefined&&!old)return;
-  open(task?tx('Aufgabe bearbeiten'):old?tx('Buchung bearbeiten'):tx('Buchung eintragen'),task?`<form><label class="full">${tx('Aufgabe')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Frist')}${inp('w-datum',x.bis,'type="date"')}</label>${foot(old)}</form>`
-   :`<form><label class="full">${tx('Was ist gebucht?')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Datum')}${inp('w-datum',x.datum,'type="date"')}</label><label>${tx('Uhrzeit')}${inp('w-zeit',x.zeit,'type="time"')}</label><label class="full">${tx('Hinweis')}<small>${tx('Bitte keine Buchungsnummern oder Türcodes.')}</small><textarea id="w-info">${esc(x.info)}</textarea></label>${foot(old)}</form>`);
+  const c=old&&calItems(r).find(x=>x.row===old),cal=c?`<div class="row"><button type="button" id="wcal">${tx('In den Kalender')}</button></div>`:'';
+  open(task?tx('Aufgabe bearbeiten'):old?tx('Buchung bearbeiten'):tx('Buchung eintragen'),task?`<form><label class="full">${tx('Aufgabe')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Frist')}${inp('w-datum',x.bis,'type="date"')}</label><label>${tx('Uhrzeit')}${inp('w-zeit',x.zeit,'type="time"')}</label>${foot(old)}</form>${cal}`
+   :`<form><label class="full">${tx('Was ist gebucht?')}${inp('w-t',x.t,'required maxlength="200"')}</label><label>${tx('Datum')}${inp('w-datum',x.datum,'type="date"')}</label><label>${tx('Uhrzeit')}${inp('w-zeit',x.zeit,'type="time"')}</label><label class="full">${tx('Hinweis')}<small>${tx('Bitte keine Buchungsnummern oder Türcodes.')}</small><textarea id="w-info">${esc(x.info)}</textarea></label>${foot(old)}</form>${cal}`);
   $('db').querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const v=vals(),t=v['w-t'].trim();if(!t)return;
-    const row=task?{t,bis:v['w-datum'],...(old?{}:{done:false})}:{t,datum:v['w-datum'],zeit:v['w-zeit'],info:v['w-info'].trim()},k=store.lineKey(f,row);
+    const row=task?{t,bis:v['w-datum'],zeit:v['w-datum']&&v['w-zeit'],...(old?{}:{done:false})}:{t,datum:v['w-datum'],zeit:v['w-zeit'],info:v['w-info'].trim()},k=store.lineKey(f,row);
     if((!old||store.lineKey(f,old)!==k)&&r[f].some(y=>store.lineKey(f,y)===k))return toast(tx('Diesen Eintrag gibt es schon'));
     $('ok').disabled=true;if(await write(()=>store.setRow(r.id,f,old,row),tx('Gespeichert')))$('dlg').close();else if($('ok'))$('ok').disabled=false});
+  if($('wcal'))$('wcal').onclick=()=>calDlg(r.id,c.id);
   if($('del'))$('del').onclick=()=>sure($('del'),async()=>{if(await write(()=>store.setRow(r.id,f,old,null),tx('Gelöscht')))$('dlg').close()})}
 /* Packliste */
 const GRUND=['Reisepass oder Ausweis','Kreditkarte und Bargeld','Krankenversicherung und Auslandsschutz','Führerschein','Handy und Ladekabel','Powerbank','Reiseadapter','Kopfhörer','Medikamente','Zahnbürste und Kulturbeutel','Sonnenschutz','Unterwäsche und Socken','T-Shirts','Hosen','Pullover oder Jacke','Schuhe','Badesachen','Sonnenbrille','Trinkflasche','Wäschebeutel'].map(x=>tx(x));
@@ -283,7 +294,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(d.cal)calDlg(d.cal);
   else if(d.scope!==undefined){scope=d.scope;shown=30;render()}
   else if(d.share!==undefined)shareDlg(d.share);
-  else if(d.pages){const r=R.find(x=>x.id===d.pages);if(r)open(tx('Seiten zu {a}',{a:r.titel}),`<div class="row">${linkBtns(pageList(r))}</div>`)}
+  else if(d.pages){const r=R.find(x=>x.id===d.pages);if(r)open(tx('Seiten zu {a}',{a:r.titel}),`<div class="row">${linkBtns(pageList(r))}</div>${safe(r.chat)?`<div class="row"><a class="btn" ${chatAttr(r.chat)}>${bubble}${tx('Im Chat verbessern')}</a></div>`:''}`)}
   else if(d.editPlace)placeForm(d.editPlace);else if(d.editTrip)tripForm(d.editTrip);
   else if(d.near){location.hash='fundgrube';locate()}
   else if(d.unpack!==undefined||d.packfrom!==undefined){const r=R.find(x=>x.id===cur);if(!r)return;
@@ -415,7 +426,7 @@ function setup(){const need=!store.status().token&&!loaded.r;document.body.class
 const langRow=()=>`<label style="margin-top:14px">${tx('Sprache')}<select id="lang"><option value="de" ${lang==='de'?'selected':''}>Deutsch</option><option value="en" ${lang==='en'?'selected':''}>English</option></select></label>`;
 $('db').addEventListener('change',e=>{if(e.target.id==='lang'){setLang(e.target.value);location.reload()}});
 $('set').onclick=()=>{if(guest)return open(tx('Einstellungen'),langRow());const s=store.status();
-  open(tx('Einstellungen'),`${langRow()}<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?tx('Alles abgeglichen.'):tx('Noch nicht verbunden.')))}</p><p class="soft">${s.lastSync?tx('Zuletzt ')+esc(new Date(s.lastSync).toLocaleString(LOC,{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${pl(s.open,'1 Änderung wartet auf Verbindung.','{n} Änderungen warten auf Verbindung.')}`:''}${gesichert?`<br>${tx('Zweite Sicherung außerhalb von GitHub: Stand {a}',{a:esc(fmt(gesichert))})}`:''}</p>
+  open(tx('Einstellungen'),`${appBtn()}${langRow()}<p style="margin-top:14px">${esc(s.state==='busy'?s.message:s.message||(s.lastSync?tx('Alles abgeglichen.'):tx('Noch nicht verbunden.')))}</p><p class="soft">${s.lastSync?tx('Zuletzt ')+esc(new Date(s.lastSync).toLocaleString(LOC,{dateStyle:'short',timeStyle:'short'})):''}${s.open?`<br>${pl(s.open,'1 Änderung wartet auf Verbindung.','{n} Änderungen warten auf Verbindung.')}`:''}${gesichert?`<br>${tx('Zweite Sicherung außerhalb von GitHub: Stand {a}',{a:esc(fmt(gesichert))})}`:''}</p>
   ${s.token?`<form id="uf"><label>${tx('Schlüssel gültig bis')}<input id="ubis" type="date" value="${esc(s.until)}"></label></form><label class="chk" style="margin-top:14px"><input type="checkbox" id="inapp" ${store.inApp(apple)?'checked':''}>${tx('Chats in der Claude-App öffnen')}</label><label class="chk" style="margin-top:14px"><input type="checkbox" id="net" ${store.online()?'checked':''}>${tx('Straßenkarte und Wetter laden')}</label><div class="row"><button class="main" id="now">${tx('Jetzt abgleichen')}</button></div><details><summary>${tx('Daten als Datei sichern')}</summary><div class="row"><button id="xjson">${tx('Alles als JSON')}</button><button id="xkml">${tx('Tipps als KML')}</button></div></details>${(n=>n?`<details><summary>Screenshots (${n})</summary><p class="soft">${tx('Alle Bilder löschen, die ausgelesenen Tipps bleiben erhalten.')}</p><div class="row"><button id="alldel">${tx('Alle Screenshots löschen')}</button></div></details>`:'')(new Set(O.flatMap(p=>p.bilder)).size)}<details id="dk"><summary>${tx('Schlüssel erneuern')}</summary><p class="soft"><a href="${KEY_URL}" target="_blank" rel="noopener">${tx('Neuen Schlüssel anlegen')}</a>${tx(', nur für reise-daten. Bei „Expiration“ ein Datum in etwa einem Jahr wählen.')}</p>${keyForm}</details><details><summary>${tx('Von diesem Gerät entfernen')}</summary><p class="soft">${tx('Löscht Daten und Schlüssel hier. In reise-daten bleibt alles erhalten.')}${s.open?' '+tx('Noch nicht abgeglichene Änderungen gehen verloren.'):''}</p><div class="row"><button id="off">${tx('Entfernen')}</button></div></details>`:''}`);
   if(!s.token)return;
   $('now').onclick=async()=>{$('now').disabled=true;await store.sync();const n=store.status();if($('now'))$('set').onclick();toast(n.state==='ok'?tx('Abgeglichen'):n.message)};
@@ -433,12 +444,12 @@ function refresh(){if(guest)return;const d=store.snapshot(),s=store.status(),k=J
   const left=s.token&&s.until?until(s.until):null,soon=left!==null&&left<=21;
   $('set').classList.toggle('warn',s.state==='error'||soon||s.open>0&&s.state!=='busy');
   $('note').hidden=!soon;if(soon)$('note').textContent=left<0?tx('Der Zugangsschlüssel ist abgelaufen. Bitte unter Einstellungen erneuern.'):tx('Der Zugangsschlüssel läuft in {a} ab. Bitte unter Einstellungen erneuern.',{a:pl(left,'1 Tag','{n} Tagen')});
-  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;gesichert=d.gesichert;eingang=d.eingang;loaded={r:d.ready,o:d.ready};render()}
+  if(k!==seen){seen=k;R=d.reisen;O=d.orte;projekt=d.chat;appChat=d.appChat;gesichert=d.gesichert;eingang=d.eingang;loaded={r:d.ready,o:d.ready};render()}
   if(!d.ready)$('sub').textContent=s.message||(s.token?tx('Wird geladen …'):tx('Alle Reisen und Tipps an einem Ort.'));
   setup()}
 store.onChange(refresh);
 translatePage();
-$('info').onclick=()=>open(guest?tx('Über diese Seite'):tx('So funktioniert die App'),INFO[lang].filter(x=>!guest||x.gast).filter(x=>guest||!x.nurGast).map((x,i)=>`<details class="info" ${i?'':'open'}><summary>${x.t}</summary>${x.h}</details>`).join(''));
+$('info').onclick=()=>open(guest?tx('Über diese Seite'):tx('So funktioniert die App'),INFO[lang].filter(x=>!guest||x.gast).filter(x=>guest||!x.nurGast).map((x,i)=>`<details class="info" ${i?'':'open'}><summary>${x.t}</summary>${x.h}</details>`).join('')+(guest?'':appBtn()));
 if(guest){document.body.classList.add('guest');
   // Ohne Manifest merkt sich „Zum Home-Bildschirm“ den Link mit den Tipps
   document.querySelector('link[rel=manifest]').remove();

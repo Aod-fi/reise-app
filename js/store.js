@@ -268,7 +268,7 @@ const STATUS = ['idee', 'planung', 'gebucht', 'vorbei'];
 const trip = (id, d) => ({
   id, titel: txt(d.titel) || tx('Ohne Titel'), land: txt(d.land), von: date(d.von), bis: date(d.bis), status: STATUS.includes(d.status) ? d.status : 'idee',
   mit: txt(d.mit), kurz: txt(d.kurz), chat: txt(d.chat), fremd: d.fremd === true, radius: num(d.radius) || 40,
-  aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis) })),
+  aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis), zeit: txt(t.zeit) })),
   packliste: rows(d.packliste).map((t) => ({ t: txt(t.t), done: t.done === true })),
   gebucht: rows(d.gebucht).map((g) => ({ datum: date(g.datum), zeit: txt(g.zeit), t: txt(g.t), info: txt(g.info) })),
   links: rows(d.links).map((l) => ({ t: txt(l.t), u: txt(l.u) })),
@@ -286,7 +286,7 @@ const list = (o, f) => Object.entries(obj(o)).filter(([, d]) => d && typeof d ==
 export const guestSpots = (a) => rows(a).map((d, i) => spot('gast-' + i, d));
 export function snapshot() {
   const d = current();
-  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: list(d.eingang, upload), chat: txt(d.einstellungen?.projekt?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
+  return { ready: !!remote, reisen: list(d.reisen, trip), orte: list(d.orte, spot), eingang: list(d.eingang, upload), chat: txt(d.einstellungen?.projekt?.chat), appChat: txt(d.einstellungen?.app?.chat), gesichert: date(d.einstellungen?.sicherung?.am) };
 }
 export const raw = current; // unveränderter Datenbestand, damit eine Sicherung wieder eingespielt werden kann
 export const status = () => ({ state, message, lastSync, open: ops.length + waiting, shots: waiting, token: !!token, until: read(K.until, '') });
