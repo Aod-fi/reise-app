@@ -72,6 +72,7 @@ details{margin-top:6px}summary{cursor:pointer;min-height:44px;padding:10px 0;fon
 .book b{line-height:1.3}.book b small{display:block;font-size:15px;font-weight:600;color:var(--soft)}
 [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .pack li>button:not(.ed){border-color:transparent;font-size:14px;color:var(--soft);padding-inline:8px}.todo.edit.pack li{padding-block:0}.pack input{margin:0}.pack label{padding-block:12px 10px}.pack+.sec{margin-top:18px}
+.segs.five button{font-size:13.5px;padding-inline:1px}.segs.five small{font-size:12px}.rb{font-size:15px;margin:12px 0 2px}.pre{white-space:pre-line;max-width:70ch}.fold .row{align-items:center}
 .fold>summary small{font-weight:400;color:var(--soft)}.chk small{display:block;font-weight:400;color:var(--soft)}
 .addrow{display:flex;gap:8px;margin-top:10px}.addrow input{flex:1}.addrow button{flex:none}
 .filters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
@@ -115,3 +116,4 @@ body.guest :is(#tabs,#add,#f-st){display:none}body.guest{--tab:0px}
 .scope{display:flex;gap:6px;overflow-x:auto;margin:0 calc(50% - 50vw) 10px;padding:3px max(16px,calc(50vw - 50%));scrollbar-width:none}.scope button{flex:none;padding:6px 12px;font-size:15px}.scope small{font-weight:400}
 #wetter{margin-top:20px}.days{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.days div{display:grid;align-content:start;font-size:14.5px;line-height:1.4;border-top:1px solid var(--line);padding-top:7px}.days small{color:var(--soft);font-size:13px}.src{font-size:13px;margin-top:4px}
 #osm{position:absolute;right:0;bottom:0;background:#ffffffd9;color:#0b4d6b;font-size:12px;padding:2px 7px;border-radius:6px 0 0}
+.info h3,.info h3 button{white-space:normal}.info h3 button{text-align:left}
