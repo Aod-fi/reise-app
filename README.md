@@ -13,6 +13,7 @@ Private Übersicht über Reisen und Tipps als Web-App für iPhone und Laptop. Hi
 - `js/wetter.js`: Vorhersage von Open-Meteo für den Reiseort
 - `js/kalender.js`: Kalenderdatei mit den ausgewählten Terminen
 - Packliste: „Immer dabei“ steht einmal in `einstellungen.packen.immer` der Datendatei und erscheint auf jeder kommenden eigenen Reise. An der Reise steht nur, was abweicht.
+- Reise: `ablauf` und `ablaufInfo` füllen den Teil „Ablauf“. `gut`, `nicht`, `fehlte` sind der Rückblick und erscheinen bei der nächsten Reise ins selbe Land unter „Aus früheren Reisen“, `regeln` bleiben bei der eigenen Reise.
 - `js/store.js`: lokaler Speicher und Abgleich mit GitHub
 - `sw.js`: Offline-Speicher. Bei jeder Änderung `VERSION` erhöhen, sonst sehen Geräte die alte Fassung.
 

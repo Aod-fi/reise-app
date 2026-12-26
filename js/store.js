@@ -285,6 +285,9 @@ const trip = (id, d) => ({
   aufgaben: rows(d.aufgaben).map((t) => ({ t: txt(t.t), done: t.done === true, bis: date(t.bis), zeit: txt(t.zeit) })),
   packliste: rows(d.packliste).map((t) => ({ t: txt(t.t), done: t.done === true, kaufen: t.kaufen === true, weg: t.weg === true })),
   gebucht: rows(d.gebucht).map((g) => ({ datum: date(g.datum), zeit: txt(g.zeit), t: txt(g.t), info: txt(g.info) })),
+  // Ablauf nach Tagen und Rückblick: was gut war, was nicht wieder, was im Gepäck fehlte (ein Teil pro Zeile), Regeln nur für diese Reise
+  ablauf: rows(d.ablauf).map((x) => ({ datum: date(x.datum), zeit: txt(x.zeit), t: txt(x.t), info: txt(x.info) })), ablaufInfo: txt(d.ablaufInfo),
+  gut: txt(d.gut), nicht: txt(d.nicht), fehlte: txt(d.fehlte), regeln: txt(d.regeln),
   links: rows(d.links).map((l) => ({ t: txt(l.t), u: txt(l.u) })),
   punkte: rows(d.punkte).map((q) => (Array.isArray(q) ? { lat: q[0], lng: q[1] } : { lat: q.lat, lng: q.lng })).filter((q) => num(q.lat) !== null && num(q.lng) !== null),
 });
